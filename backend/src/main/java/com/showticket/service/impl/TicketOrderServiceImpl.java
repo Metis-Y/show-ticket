@@ -10,6 +10,7 @@ import com.showticket.mq.TicketOrderMessage;
 import com.showticket.service.IShowStockService;
 import com.showticket.service.ITicketOrderService;
 import com.showticket.utils.RedisIdWorker;
+import com.showticket.utils.TicketCompensator;
 import com.showticket.utils.UserHolder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,10 +26,11 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
-import static com.showticket.utils.RedisConstants.GRAB_STOCK_KEY;
 import static com.showticket.utils.RedisConstants.KEY_PREFIX;
-import static com.showticket.utils.RedisConstants.TICKET_ORDER_KEY;
+import static com.showticket.utils.RedisConstants.ORDER_CREATING_KEY;
+import static com.showticket.utils.RedisConstants.ORDER_CREATING_TTL;
 
 /**
  * 抢票 / 订单服务
@@ -61,6 +63,8 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
     private StringRedisTemplate stringRedisTemplate;
     @Resource
     private TicketMessageProducer ticketMessageProducer;
+    @Resource
+    private TicketCompensator ticketCompensator;
 
     /**
      * 对照实验开关：async=MQ 异步落库（默认，线上实现）
@@ -107,12 +111,17 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
             try {
                 applicationContext.getBean(ITicketOrderService.class)
                         .createTicketOrder(new TicketOrderMessage(orderId, userId, showId));
-                // 关单仍走延迟队列：两种模式保持一致，只对比「落库是否在请求路径内」
-                ticketMessageProducer.sendOrderTimeout(orderId);
             } catch (Exception e) {
                 log.error("[抢票][sync] 落库失败，回补 Redis 预扣 showId={}, userId={}", showId, userId, e);
-                rollbackSeat(showId, userId);
+                ticketCompensator.compensate(orderId, showId, userId);
                 return Result.fail("系统繁忙，请稍后重试");
+            }
+            // 关单仍走延迟队列：两种模式保持一致，只对比「落库是否在请求路径内」。
+            // 延迟消息发送失败不回补（订单已落库），交给扫表兜底。
+            try {
+                ticketMessageProducer.sendOrderTimeout(orderId);
+            } catch (Exception e) {
+                log.error("[抢票][sync] 延迟关单消息发送失败，交由扫表兜底 orderId={}", orderId, e);
             }
             log.info("[抢票] 同步落库成功 orderId={}, userId={}, showId={}", orderId, userId, showId);
             return Result.ok(orderId.toString());
@@ -121,13 +130,23 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
         // 2. 发送异步下单消息，抢票接口只做 Redis 操作，保持轻量
         try {
             ticketMessageProducer.sendGrabOrder(new TicketOrderMessage(orderId, userId, showId));
-            // 3. 投递延迟关单消息，TTL 到期后转投超时队列
+        } catch (Exception e) {
+            // 抢票消息没发出去，就不会有消费者扣 DB 库存，Redis 预扣必须回滚，否则票会凭空少一张
+            log.error("[抢票] 抢票消息发送失败，回补 Redis 预扣库存 showId={}, userId={}", showId, userId, e);
+            ticketCompensator.compensate(orderId, showId, userId);
+            return Result.fail("系统繁忙，请稍后重试");
+        }
+
+        // 落库是异步的：写「创建中」标记，查询接口在订单还没落库时返回「处理中」，前端据此短轮询
+        stringRedisTemplate.opsForValue().set(ORDER_CREATING_KEY + orderId, "1", ORDER_CREATING_TTL, TimeUnit.SECONDS);
+
+        // 3. 投递延迟关单消息，TTL 到期后转投超时队列。
+        //    这一步失败不回补 Redis：抢票消息已发出、订单会落库，此时回补会造成 Redis/DB 库存不一致
+        //    且误删一人一票占位；关单交给定时扫表兜底即可。
+        try {
             ticketMessageProducer.sendOrderTimeout(orderId);
         } catch (Exception e) {
-            // 消息没发出去就不会有消费者扣 DB 库存，Redis 预扣必须回滚，否则票会凭空少一张
-            log.error("[抢票] 消息发送失败，回补 Redis 预扣库存 showId={}, userId={}", showId, userId, e);
-            rollbackSeat(showId, userId);
-            return Result.fail("系统繁忙，请稍后重试");
+            log.error("[抢票] 延迟关单消息发送失败，交由扫表兜底关单 orderId={}", orderId, e);
         }
 
         log.info("[抢票] 预扣库存成功，等待异步落库 orderId={}, userId={}, showId={}", orderId, userId, showId);
@@ -192,7 +211,7 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
         if (!deducted) {
             // Redis 有票而 DB 无票，说明数据不一致：回补 Redis 并告警
             log.error("[下单] DB 库存不足，回补 Redis 占位 orderId={}, showId={}", orderId, showId);
-            rollbackSeat(showId, userId);
+            ticketCompensator.compensate(orderId, showId, userId);
             return;
         }
 
@@ -205,6 +224,8 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
                 .setCreateTime(LocalDateTime.now())
                 .setUpdateTime(LocalDateTime.now());
         save(order);
+        // 落库成功：清掉「创建中」标记，查询接口即可拿到真实订单，前端停止轮询
+        stringRedisTemplate.delete(ORDER_CREATING_KEY + orderId);
         log.info("[下单] 订单落库成功 orderId={}, userId={}, showId={}", orderId, userId, showId);
     }
 
@@ -277,7 +298,7 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
                 .setSql("stock = stock + 1")
                 .eq("show_id", order.getShowId())
                 .update();
-        rollbackSeat(order.getShowId(), order.getUserId());
+        ticketCompensator.compensate(orderId, order.getShowId(), order.getUserId());
         log.info("[关单] 超时未支付，已取消并回补库存 orderId={}, showId={}", orderId, order.getShowId());
         return true;
     }
@@ -287,7 +308,14 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
     public Result queryOrderById(Long orderId) {
         Long userId = UserHolder.getUser().getId();
         TicketOrder order = getById(orderId);
-        if (order == null || !order.getUserId().equals(userId)) {
+        if (order == null) {
+            // 订单还没落库（抢票消息在 MQ 排队），但「创建中」标记在：返回成功、data 为空，前端据此继续轮询
+            if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(ORDER_CREATING_KEY + orderId))) {
+                return Result.ok(null);
+            }
+            return Result.fail("订单不存在");
+        }
+        if (!order.getUserId().equals(userId)) {
             return Result.fail("订单不存在");
         }
         return Result.ok(order);
@@ -303,13 +331,4 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
         return Result.ok(orders);
     }
 
-    /**
-     * 回补 Redis：票数 +1，并把 userId 移出一人一票集合。
-     * 不删集合里的 userId 的话，该用户这一场将永远抢不了票。
-     * 注意只回补 Redis，DB 库存由调用方按场景自己处理（下单失败时 DB 未扣、关单时 DB 已扣需加回）。
-     */
-    private void rollbackSeat(Long showId, Long userId) {
-        stringRedisTemplate.opsForValue().increment(GRAB_STOCK_KEY + showId);
-        stringRedisTemplate.opsForSet().remove(TICKET_ORDER_KEY + showId, userId.toString());
     }
-}

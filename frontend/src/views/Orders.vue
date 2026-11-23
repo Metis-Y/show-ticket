@@ -78,7 +78,7 @@ function hhmm(t) {
 }
 
 onMounted(() => {
-  if (!localStorage.getItem('token')) {
+  if (!localStorage.getItem('accessToken')) {
     window.location.href = '/login'
     return
   }

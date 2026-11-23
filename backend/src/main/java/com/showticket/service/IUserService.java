@@ -24,4 +24,8 @@ public interface IUserService extends IService<User> {
     Result sign();
 
     Result signCount();
+
+    Result refresh(String refreshToken);
+
+    Result logout(String refreshToken);
 }

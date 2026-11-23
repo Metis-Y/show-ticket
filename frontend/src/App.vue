@@ -44,10 +44,11 @@ import { computed } from 'vue'
 import toasts, { remove } from './toast'
 
 // localStorage 非响应式，简单场景下用整页刷新兜底（登录/退出后 location.href 跳转）
-const logged = computed(() => !!localStorage.getItem('token'))
+const logged = computed(() => !!localStorage.getItem('accessToken'))
 
 function logout() {
-  localStorage.removeItem('token')
+  localStorage.removeItem('accessToken')
+  localStorage.removeItem('refreshToken')
   window.location.href = '/login'
 }
 </script>

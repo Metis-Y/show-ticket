@@ -119,11 +119,23 @@ CREATE TABLE tb_ticket_order (
     use_time    DATETIME                 DEFAULT NULL COMMENT '入场时间',
     refund_time DATETIME                 DEFAULT NULL COMMENT '退款时间',
     update_time DATETIME                 DEFAULT NULL COMMENT '更新时间',
+    -- 一人一票的 DB 兜底：只对「有效票」（未支付/已支付/已使用）唯一；
+    -- 已取消/退款中/已退款时该列自动变 NULL，不占位，所以取消后仍可重新购买。
+    -- active_show_id 是生成列，随 status 自动计算，应用层无需读写。
+    active_show_id BIGINT UNSIGNED
+        GENERATED ALWAYS AS (IF(status IN (1,2,3), show_id, NULL)) STORED,
     PRIMARY KEY (id),
     KEY idx_user_id (user_id),
     KEY idx_show_id (show_id),
-    KEY idx_status_create (status, create_time)
+    KEY idx_status_create (status, create_time),
+    UNIQUE KEY uk_user_active_show (user_id, active_show_id)
 ) COMMENT '购票订单';
+
+-- 如果库已建过 tb_ticket_order（不想重建），单独执行下面这条迁移：
+-- ALTER TABLE tb_ticket_order
+--   ADD COLUMN active_show_id BIGINT UNSIGNED
+--     GENERATED ALWAYS AS (IF(status IN (1,2,3), show_id, NULL)) STORED,
+--   ADD UNIQUE KEY uk_user_active_show (user_id, active_show_id);
 
 -- ---------------------------
 -- 剧评 / 评论 / 关注

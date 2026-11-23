@@ -108,12 +108,32 @@ function saleState(s) {
 }
 
 async function grab(showId) {
-  if (!localStorage.getItem('token')) {
+  if (!localStorage.getItem('accessToken')) {
     toast('请先登录后再抢票')
     router.push('/login')
     return
   }
   const orderId = await request.post('/ticket-order/grab/' + showId)
   ticketToast(orderId)
+  pollOrder(orderId)
+}
+
+// 抢票接口是异步落库：短轮询共 8 次，间隔从 0.2s 起步逐渐退避，拿到真实订单或超时后停止，
+// 避免把「订单不存在」误报给用户；落库通常几百毫秒，前几轮就能确认。
+async function pollOrder(orderId) {
+  const delays = [200, 300, 500, 1000, 1000, 1000, 1000, 1000]
+  for (const delay of delays) {
+    await new Promise((resolve) => setTimeout(resolve, delay))
+    try {
+      const order = await request.get('/ticket-order/' + orderId)
+      if (order) {
+        toast(order.status === 1 ? '订单已确认，待支付' : '订单已确认')
+        return
+      }
+    } catch (e) {
+      return
+    }
+  }
+  toast('订单确认较慢，稍后可在「我的订单」查看')
 }
 </script>

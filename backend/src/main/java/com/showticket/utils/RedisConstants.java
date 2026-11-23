@@ -12,6 +12,9 @@ public class RedisConstants {
     public static final Long LOGIN_CODE_TTL = 2L;
     public static final String LOGIN_USER_KEY = KEY_PREFIX + "login:token:";
     public static final Long LOGIN_USER_TTL = 30L;
+    /** 登录 refresh token（长命，value=userId），配合 JWT access token 做无感刷新与主动失效 */
+    public static final String LOGIN_REFRESH_KEY = KEY_PREFIX + "login:refresh:";
+    public static final Long LOGIN_REFRESH_DAYS = 7L;
 
     /** 验证码发送限流：同一手机号 60 秒一次 */
     public static final String LOGIN_CODE_COOLDOWN_KEY = KEY_PREFIX + "login:code:cooldown:";
@@ -40,6 +43,14 @@ public class RedisConstants {
     public static final String SHOW_WINDOW_KEY = KEY_PREFIX + "ticket:window:";
     /** 已抢到票的用户集合，用于一人一票 */
     public static final String TICKET_ORDER_KEY = KEY_PREFIX + "ticket:order:";
+    /** 抢票预扣补偿幂等标记 key（按订单号，防重复回补库存/释放占位） */
+    public static final String COMPENSATE_KEY = KEY_PREFIX + "compensate:";
+    /** 补偿标记 TTL：1 天，覆盖所有可能重复触发补偿的时间窗 */
+    public static final Long COMPENSATE_MARK_TTL = 86400L;
+    /** 订单「异步落库中」标记：抢票消息已发、订单还没落库，查询接口据此返回处理中 */
+    public static final String ORDER_CREATING_KEY = KEY_PREFIX + "order:creating:";
+    /** 创建中标记 TTL（秒）：覆盖落库耗时即可，尽量缩短「处理中」窗口 */
+    public static final Long ORDER_CREATING_TTL = 10L;
     /** 抢票接口限流令牌桶 key（v1 单接口全局） */
     public static final String RATE_LIMIT_KEY = KEY_PREFIX + "rate:grab";
     /** 场馆详情页 UV（HyperLogLog） */

@@ -3,14 +3,11 @@ package com.showticket.mq;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
-
-import static com.showticket.utils.RedisConstants.GRAB_STOCK_KEY;
-import static com.showticket.utils.RedisConstants.TICKET_ORDER_KEY;
+import com.showticket.utils.TicketCompensator;
 
 /**
  * 抢票相关消息的统一出口。
@@ -28,18 +25,20 @@ public class TicketMessageProducer {
     @Resource
     private RabbitTemplate rabbitTemplate;
     @Resource
-    private StringRedisTemplate stringRedisTemplate;
+    private TicketCompensator ticketCompensator;
 
     /**
      * 抢票下单消息的投递凭证。confirm 回调里要靠它拿到 showId/userId 来回补——
      * 此刻订单还没落库，只有 Redis 里的预扣记录，没有订单可查。
      */
     private static class TicketCorrelationData extends CorrelationData {
+        private final Long orderId;
         private final Long showId;
         private final Long userId;
 
         TicketCorrelationData(TicketOrderMessage m) {
             super(String.valueOf(m.getOrderId()));
+            this.orderId = m.getOrderId();
             this.showId = m.getShowId();
             this.userId = m.getUserId();
         }
@@ -47,23 +46,35 @@ public class TicketMessageProducer {
 
     @PostConstruct
     public void initPublisherConfirm() {
+        // 1) broker 确认：nack 说明 broker 根本没收下（连接断 / 交换机不存在 / 被拒），回补 Redis 预扣
         rabbitTemplate.setConfirmCallback((correlationData, ack, cause) -> {
             // 只有抢票下单消息带了凭证；延迟关单消息没带，直接忽略
             if (!(correlationData instanceof TicketCorrelationData cd)) {
                 return;
             }
-            // broker 没确认收到（连接断 / exchange 不存在 / 被拒）
             if (!ack) {
-                log.error("[MQ] 抢票消息 broker 未确认，回补 showId={}, userId={}，cause={}",
-                        cd.showId, cd.userId, cause);
-                compensate(cd.showId, cd.userId);
+                log.error("[MQ] 抢票消息 broker 未确认，回补 orderId={}, showId={}, userId={}，cause={}",
+                        cd.orderId, cd.showId, cd.userId, cause);
+                ticketCompensator.compensate(cd.orderId, cd.showId, cd.userId);
+            }
+            // ack=true 但路由失败的情况由下面 ReturnsCallback 处理（return 消息先于 confirm 到达），
+            // 这里不检查 getReturned()，避免和 ReturnsCallback 重复回补
+        });
+
+        // 2) 路由失败：mandatory=true 时不可路由的消息会被 broker 退回，在 ReturnsCallback 里回补 Redis 预扣
+        rabbitTemplate.setReturnsCallback(returned -> {
+            // 只关心抢票下单消息；延迟关单消息不可路由不在这里补偿，交给定时扫表兜底
+            if (!RabbitMqConfig.GRAB_ROUTING_KEY.equals(returned.getRoutingKey())) {
                 return;
             }
-            // broker 收到了但没匹配到任何队列：Spring AMQP 把被退回的消息挂到 getReturned()
-            if (cd.getReturned() != null) {
-                log.error("[MQ] 抢票消息不可路由被退回，回补 showId={}, userId={}",
-                        cd.showId, cd.userId);
-                compensate(cd.showId, cd.userId);
+            try {
+                TicketOrderMessage m = (TicketOrderMessage) rabbitTemplate.getMessageConverter()
+                        .fromMessage(returned.getMessage());
+                log.error("[MQ] 抢票消息不可路由被退回，回补 orderId={}, showId={}, userId={}",
+                        m.getOrderId(), m.getShowId(), m.getUserId());
+                ticketCompensator.compensate(m.getOrderId(), m.getShowId(), m.getUserId());
+            } catch (Exception e) {
+                log.error("[MQ] 被退回消息反序列化失败，无法回补", e);
             }
         });
     }
@@ -86,19 +97,5 @@ public class TicketMessageProducer {
                 RabbitMqConfig.TICKET_EXCHANGE, RabbitMqConfig.DELAY_ROUTING_KEY,
                 new OrderTimeoutMessage(orderId));
         log.debug("[MQ] 延迟关单消息已发送 orderId={}", orderId);
-    }
-
-    /**
-     * 回补 Redis 预扣：库存 +1、移出限购占位。
-     * 与 TicketOrderServiceImpl#rollbackSeat 语义一致，只有 Redis 动作——消息没进 MQ 时
-     * 订单尚未落库、DB 库存也没扣，所以不需要动 DB。
-     */
-    private void compensate(Long showId, Long userId) {
-        try {
-            stringRedisTemplate.opsForValue().increment(GRAB_STOCK_KEY + showId);
-            stringRedisTemplate.opsForSet().remove(TICKET_ORDER_KEY + showId, userId.toString());
-        } catch (Exception e) {
-            log.error("[MQ] 回补 Redis 失败 showId={}, userId={}", showId, userId, e);
-        }
     }
 }

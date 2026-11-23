@@ -2,7 +2,7 @@
 
 一个面向演出票务场景的高并发电商后端：场馆/演出浏览、实名抢票、下单支付、超时自动关单、观演剧评与社交关注。
 
-核心难点集中在**抢票链路**：用 Redis + Lua 做原子预扣与限购，用 RabbitMQ 做异步下单削峰，用「TTL + 死信路由」做超时关单与库存回补。
+核心难点集中在**抢票链路**：用 Redis + Lua 做原子预扣与限购，用 RabbitMQ 做异步下单削峰，用「延迟队列 + 超时队列」做超时关单与库存回补。
 
 ---
 
@@ -13,7 +13,7 @@
 | 语言 / 框架 | Java 21、Spring Boot 3.5.7、Spring MVC                                     |
 | 持久层     | MySQL 8.0、MyBatis-Plus                                                 |
 | 缓存      | Redis 7（String / Hash / Set / ZSet / GEO / BitMap / HyperLogLog / Lua） |
-| 消息队列    | RabbitMQ 3.13（异步下单、TTL+死信延迟关单、消费重试、死信队列、vhost 隔离）                      |
+| 消息队列    | RabbitMQ 3.13（异步下单、TTL 延迟关单、消费重试、死信队列、vhost 隔离）                      |
 | 分布式协调   | Redisson（可重入锁）                                                         |
 | 前端      | Vue 3 + Vite + Vue Router + Axios，nginx 托管并反向代理 `/api`                 |
 | 其他      | Hutool、Lombok、Docker Compose                                           |
@@ -49,6 +49,9 @@
 - [06 前端与 nginx 部署](docs/06-前端与nginx部署.md)
 - [07 压测实战：冷启动与稳态](docs/07-压测实战-冷启动与稳态.md)
 - [08 抢票入口防护](docs/08-抢票入口防护设计.md)
+- [09 支付回调查账设计](docs/09-支付回调查账设计.md)
+- [10 核心链路全景](docs/10-核心链路全景.md)
+- [11 本地消息表与事务性 Outbox](docs/11-本地消息表与事务性Outbox.md)
 
 ---
 
@@ -152,14 +155,14 @@ nginx 配置在 `frontend/nginx/conf/nginx.conf`：`/` 指向 `dist` 并支持 h
 
 **4. 消费重试与死信**
 
-`spring.rabbitmq.listener.simple.retry` 开启本地重试（3 次、指数退避），重试耗尽后 `default-requeue-rejected=false` 让消息进入死信交换机 `ticket.dlx`，最终落到 `ticket.dead.queue`，避免「失败消息无限重回队列打满 CPU」。
+`spring.rabbitmq.listener.simple.retry` 开启本地重试（3 次、指数退避），重试耗尽后 `default-requeue-rejected=false` 让消息进入死信交换机 `ticket.dlx`，最终落到 `ticket.dead.queue`，避免「失败消息无限重回队列打满 CPU」。死信由 `DeadLetterConsumer` 兜底：抢票消息死信回补 Redis 预扣（避免「扣了票没订单」），关单消息死信交给扫表兜底，死信不回投原队列。
 
-**5. 超时关单：TTL + 死信路由（延迟关单，不是死信队列）**
+**5. 超时关单：延迟队列 + 超时队列（不是死信队列）**
 
 RabbitMQ 原生不支持任意时长的延迟消息（需要额外插件），这里用经典方案：
 
 1. 下单时把消息投到 `ticket.delay.queue`，这个队列**没有消费者**，只设置了 `x-message-ttl = app.order.timeout-ms`；
-2. 消息在队列里存活到期后成为「死信」，按 `x-dead-letter-exchange / routing-key` 被重新路由到 `ticket.timeout.queue`——这里借死信机制做延迟，**不是**进 `ticket.dead.queue`；
+2. 消息在队列里存活到期后，按 `x-dead-letter-exchange / routing-key` 转投到 `ticket.timeout.queue`（术语上这一步叫 dead-lettering，但**不是**进死信队列 `ticket.dead.queue`）；
 3. 消费者收到后检查订单：已支付什么都不做；未支付则 `status = 1` 条件更新为已取消，**只有更新成功的那次才回补库存**，重复消费或与支付并发都不会多加票。
 
 回补同时作用于三处：MySQL 库存 +1、Redis 库存 +1、移除该用户的限购占位，用户可重新抢票。若延迟消息丢失，由 `task/OrderTimeoutSweeper` 定时扫表兜底：扫未支付且过期的订单复用同一条件更新关单，与延迟消息并发也不会重复回补。
@@ -197,7 +200,7 @@ RabbitMQ 原生不支持任意时长的延迟消息（需要额外插件），�
 ticket.exchange (direct)
   ├─ ticket.grab    -> ticket.grab.queue      抢票下单（消费）
   ├─ ticket.delay   -> ticket.delay.queue     延迟队列（无消费者，等 TTL）
-  └─ ticket.timeout -> ticket.timeout.queue   TTL 到期后由死信路由过来（消费）
+  └─ ticket.timeout -> ticket.timeout.queue   TTL 到期后转投过来（消费）
 
 ticket.dlx (direct)
   └─ ticket.dead    -> ticket.dead.queue      重试耗尽后的死信
@@ -278,7 +281,7 @@ show-ticket
 
 ## 已知不足 / 可继续优化
 
-- 延迟关单依赖队列 TTL，改超时时间需要重建延迟队列；且长 TTL 场景下死信触发依赖队头消息，不适合差异化延迟；
+- 延迟关单依赖队列 TTL，改超时时间需要重建延迟队列；且长 TTL 场景下延迟触发依赖队头消息过期，不适合差异化延迟；
 - 发送端已开 publisher confirm / return（抢票消息防发送丢失），超时关单也有扫表兜底（延迟消息丢了仍能兜底关单）；本地消息表 / 事务性 outbox 仍未做；
 - Redis 与 DB 库存回补是两步操作，进程崩溃时可能不一致；
 - 前端为演示级实现：只覆盖登录/场馆/抢票/订单主流程，未做权限分级、图片上传和响应式适配；

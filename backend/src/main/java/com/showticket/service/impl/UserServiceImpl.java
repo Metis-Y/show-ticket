@@ -5,14 +5,17 @@ import cn.hutool.core.bean.copier.CopyOptions;
 import cn.hutool.core.util.RandomUtil;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.showticket.dto.LoginFormDTO;
+import com.showticket.dto.LoginResultDTO;
 import com.showticket.dto.Result;
 import com.showticket.dto.UserDTO;
 import com.showticket.entity.User;
 import com.showticket.mapper.UserMapper;
 import com.showticket.service.IUserService;
+import com.showticket.utils.JwtUtil;
 import com.showticket.utils.RegexUtils;
 import com.showticket.utils.UserHolder;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.connection.BitFieldSubCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -49,6 +52,10 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
     //redis操作工具
     @Resource
     private StringRedisTemplate stringRedisTemplate;
+    @Resource
+    private JwtUtil jwtUtil;
+    @Value("${app.auth.mode:jwt}")
+    private String authMode;
 
     private final UserMapper userMapper;
 
@@ -150,21 +157,29 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         }
 
         //保存UserDTO所需要的信息，避免返回敏感信息
-        //session.setAttribute("user", BeanUtil.copyProperties(user, UserDTO.class));
-        //用token令牌做key，需要生成token
-        String token = UUID.randomUUID().toString();
-        //要转换成hashmap
         UserDTO userDTO = BeanUtil.copyProperties(user, UserDTO.class);
-        Map<String,Object> userMap=BeanUtil.beanToMap(userDTO,new HashMap<>(),
+
+        // JWT 模式（默认）：双 token，access 无状态验签 + refresh 存 Redis 可失效
+        if ("jwt".equalsIgnoreCase(authMode)) {
+            String accessToken = jwtUtil.issueAccess(user.getId(), user.getNickName(), user.getIcon());
+            String refreshToken = UUID.randomUUID().toString();
+            stringRedisTemplate.opsForValue().set(LOGIN_REFRESH_KEY + refreshToken,
+                    user.getId().toString(), LOGIN_REFRESH_DAYS, TimeUnit.DAYS);
+            LoginResultDTO result = new LoginResultDTO();
+            result.setAccessToken(accessToken);
+            result.setRefreshToken(refreshToken);
+            return Result.ok(result);
+        }
+
+        // 旧版：有状态 token（UUID 存 Redis Hash + 滑动续期），保留作对照/回退
+        String token = UUID.randomUUID().toString();
+        Map<String, Object> userMap = BeanUtil.beanToMap(userDTO, new HashMap<>(),
                 CopyOptions.create()
                         .setIgnoreNullValue(true)
                         .setFieldValueEditor((fieldName, fieldValue) ->
-                                fieldValue == null ? null : fieldValue.toString()
-                        ));
-        //储存
+                                fieldValue == null ? null : fieldValue.toString()));
         String tokenKey = LOGIN_USER_KEY + token;
         stringRedisTemplate.opsForHash().putAll(tokenKey, userMap);
-        //设置令牌有效期
         stringRedisTemplate.expire(tokenKey, LOGIN_USER_TTL, TimeUnit.MINUTES);
         return Result.ok(token);
     }
@@ -225,6 +240,32 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
             }
         }
         return Result.ok(count);
+    }
+
+    /**
+     * 刷新：refresh token 换新 access token（access 过期时前端自动调用，无感续期）
+     */
+    @Override
+    public Result refresh(String refreshToken) {
+        String userId = stringRedisTemplate.opsForValue().get(LOGIN_REFRESH_KEY + refreshToken);
+        if (userId == null) {
+            return Result.fail("登录已失效，请重新登录");
+        }
+        User user = getById(Long.valueOf(userId));
+        if (user == null) {
+            return Result.fail("账号不存在");
+        }
+        // 重新查库拿最新昵称/头像，避免 JWT 快照过期
+        return Result.ok(jwtUtil.issueAccess(user.getId(), user.getNickName(), user.getIcon()));
+    }
+
+    /**
+     * 登出：删 refresh token（access 短命，自然过期即可）
+     */
+    @Override
+    public Result logout(String refreshToken) {
+        stringRedisTemplate.delete(LOGIN_REFRESH_KEY + refreshToken);
+        return Result.ok();
     }
 
     private User createUserWithPhone(String phone) {

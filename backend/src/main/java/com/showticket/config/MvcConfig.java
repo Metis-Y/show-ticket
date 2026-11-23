@@ -1,8 +1,10 @@
 package com.showticket.config;
 
+import com.showticket.utils.JwtUtil;
 import com.showticket.utils.LoginInterceptor;
 import com.showticket.utils.RefreshTokenInterceptor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
@@ -21,9 +23,13 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration
 public class MvcConfig implements WebMvcConfigurer {
 
-    // 拦截器是 new 出来的，不在 IOC 容器里，所以在这里把 Bean 传进去
+    // 拦截器是 new 出来的，不在 IOC 容器里，所以在这里把依赖传进去
     @Autowired
     private StringRedisTemplate stringRedisTemplate;
+    @Autowired
+    private JwtUtil jwtUtil;
+    @Value("${app.auth.mode:jwt}")
+    private String authMode;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry){
@@ -37,14 +43,18 @@ public class MvcConfig implements WebMvcConfigurer {
                             "/review/hot",
                             "/user/code",
                             "/user/login",
+                            "/user/refresh",
+                            "/user/logout",
                             "/favicon.ico"
         ).order(1);
 
 
-        // 先执行：token 刷新（order=0），/user/code 和 /user/login 本身不需要 token
-        registry.addInterceptor(new RefreshTokenInterceptor(stringRedisTemplate)).addPathPatterns("/**")
+        // 先执行：JWT 验签（order=0），把用户解析进 ThreadLocal；白名单接口不需要 access token
+        registry.addInterceptor(new RefreshTokenInterceptor(stringRedisTemplate, jwtUtil, authMode)).addPathPatterns("/**")
                 .excludePathPatterns(
                     "/user/code",
-                    "/user/login").order(0);
+                    "/user/login",
+                    "/user/refresh",
+                    "/user/logout").order(0);
     }
 }

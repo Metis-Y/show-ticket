@@ -24,7 +24,7 @@ import org.springframework.context.annotation.Configuration;
  *    └─ ticket.dead    -> ticket.dead.queue     重试耗尽后的死信
  * </pre>
  *
- * 延迟关单：消息先进延迟队列，TTL 到期后作为死信路由到超时队列（而非死信队列），
+ * 延迟关单：消息先进延迟队列，TTL 到期后由延迟队列转投到超时队列（不是死信队列），
  * 由消费者检查订单是否已支付。
  */
 @Configuration
@@ -93,7 +93,7 @@ public class RabbitMqConfig {
                 .build();
     }
 
-    /** 延迟队列：无消费者，TTL 到期后转投超时队列（死信交换机指向业务交换机） */
+    /** 延迟队列：无消费者，TTL 到期后经 DLX 转投超时队列（不是死信队列） */
     @Bean
     public Queue delayQueue() {
         return QueueBuilder.durable(DELAY_QUEUE)

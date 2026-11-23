@@ -1,6 +1,6 @@
 # 消息队列：RabbitMQ 异步下单与延迟关单
 
-> 简历一句话：RabbitMQ 异步下单削峰，TTL + 死信路由实现订单超时自动取消与库存回补，消费端幂等 + 失败重试 + 死信队列兜底失败消息。
+> 简历一句话：RabbitMQ 异步下单削峰，延迟队列 + 超时队列实现订单超时自动取消与库存回补，消费端幂等 + 失败重试 + 死信队列兜底失败消息。
 
 ## 1. 业务场景
 
@@ -13,7 +13,7 @@
 ticket.exchange (direct)
   ├─ ticket.grab    → ticket.grab.queue     抢票下单（有消费者）
   ├─ ticket.delay   → ticket.delay.queue    延迟队列（无消费者，只等 TTL）
-  └─ ticket.timeout → ticket.timeout.queue  TTL 到期后由死信路由过来（有消费者）
+  └─ ticket.timeout → ticket.timeout.queue  TTL 到期后转投过来（有消费者）
 
 ticket.dlx (direct)
   └─ ticket.dead    → ticket.dead.queue     消费重试耗尽后的死信
@@ -31,10 +31,10 @@ vhost 使用独立的 `show-ticket`，和同一台 RabbitMQ 上的其他项目�
 
 **幂等**：订单号在入口生成并随消息传递；消费端先按订单号查一次，已存在直接返回。RabbitMQ 是 at-least-once，重复投递是常态，幂等必须落在业务侧。
 
-### 3.2 延迟关单（TTL + 死信路由）
+### 3.2 延迟关单（延迟队列 + 超时队列）
 
 1. 下单时把消息投到 `ticket.delay.queue`，该队列设置 `x-message-ttl = app.order.timeout-ms`；
-2. 队列**没有消费者**，消息到期后成为「死信」，按 `x-dead-letter-exchange/routing-key` 路由到 `ticket.timeout.queue`（借死信机制做延迟，不是进 `ticket.dead.queue`）；
+2. 队列**没有消费者**，消息到期后按 `x-dead-letter-exchange/routing-key` 转投到 `ticket.timeout.queue`（RabbitMQ 术语里这一步叫 dead-lettering，但**落点是超时队列，不是死信队列** `ticket.dead.queue`）；
 3. 消费者检查订单状态：已支付什么都不做；未支付则 `status = 1` 条件更新为已取消，**只有更新成功的那次才回补库存**；
 4. 订单还没落库（下单消息还在排队）→ 抛异常让 MQ 稍后重试。
 
@@ -51,16 +51,14 @@ vhost 使用独立的 `show-ticket`，和同一台 RabbitMQ 上的其他项目�
 | 发送失败   | 捕获异常 + publisher confirm/return 回调，回补 Redis 库存与限购占位                             |
 | 延迟消息丢失 | 定时扫表兜底（`OrderTimeoutSweeper`）扫描未支付超时订单，复用同一条件更新                                 |
 
-### 死信消息怎么处理（方案，未实现）
+### 死信消息怎么处理（回补已实现，善后方案见下）
 
-死信队列只隔离失败消息、不自动消解。生产善后分四层：
+死信队列只隔离失败消息、不自动消解。本项目已补最关键一环：`DeadLetterConsumer` 监听死信队列，抢票消息死信回补 Redis 预扣（库存 +1、释放一人一票占位），关单消息死信不做处理（扫表兜底会关单回补），死信不回投原队列（防「真坏消息」死循环）。生产善后仍可再补四层：
 
 1. **监控告警**：盯死信队列长度，堆积就报警（管理台 / Prometheus 指标 / 定时任务查队列长度）；
 2. **人工重投**：管理台看死因头与原队列，修好后手动重投回原队列；
-3. **自动重投 + 限次数**：写死信消费者按死因头里的重投次数，< N 重发回原队列、≥ N 转人工（防「真坏消息」死循环）；
+3. **自动重投 + 限次数**：写死信消费者按死因头里的重投次数，< N 重发回原队列、≥ N 转人工（需按订单号去重，避免与回补重复）；
 4. **死信落库 + 补偿表**：失败消息存库成补偿表，后台定时/人工按业务 key 处理（outbox 思路）。
-
-本项目最该补：**抢票消息死信 → 回补库存**（否则「扣了票、订单没生成」）；关单消息死信可忽略（扫表已兜底）。
 
 ## 5. 为什么用 RabbitMQ
 
@@ -71,15 +69,15 @@ vhost 使用独立的 `show-ticket`，和同一台 RabbitMQ 上的其他项目�
 | Kafka                                | 吞吐最高                          | 偏日志/流处理，延迟消息和单条重试要自己做                      |
 | Redis Stream（课程原方案）                  | 不引入新中间件                       | 重试、死信、堆积监控都要自己维护 pending-list，本质上是在手写一个 MQ |
 | 定时任务扫表                               | 实现简单                          | 有扫描周期延迟、DB 压力随订单量增长，且和大促流量叠加               |
-| rabbitmq-delayed-message-exchange 插件 | 支持任意延迟                        | 需要额外安装插件，TTL+DLX 已经够用，且延迟配置可以随队列走          |
+
 
 ## 6. 踩过的坑
 
-1. **vhost 名必须和服务端完全一致**：配置写 `/show-ticket`，服务端建的是 `show-ticket`，启动后发送报 `NOT_ALLOWED - vhost not found`。
-2. **队列 TTL 是队列级参数**：修改 `app.order.timeout-ms` 后必须先删除 `ticket.delay.queue` 再重启，否则新参数不会生效。
-3. **MQ 不可达时接口会被拖住**：跨网段连不上是 TCP 超时而不是 connection refused，抢票接口会等十几秒。当前未加 `connection-timeout` 快速失败配置，属于已知优化点。
-4. **延迟队列不能挂消费者**：挂了就变成普通队列，消息会被立刻消费掉，延迟失效。
-5. **重试不要用无限 requeue**：失败消息立刻重回队列会形成死循环，打满 CPU。
+
+1. **队列 TTL 是队列级参数**：修改 `app.order.timeout-ms` 后必须先删除 `ticket.delay.queue` 再重启，否则新参数不会生效。
+2. **MQ 不可达时接口会被拖住**：跨网段连不上是 TCP 超时而不是 connection refused，抢票接口会等十几秒。当前未加 `connection-timeout` 快速失败配置，属于已知优化点。
+3. **延迟队列不能挂消费者**：挂了就变成普通队列，消息会被立刻消费掉，延迟失效。
+4. **重试不要用无限 requeue**：失败消息立刻重回队列会形成死循环，打满 CPU。
 
 ## 7. 实测
 
@@ -91,7 +89,7 @@ vhost 使用独立的 `show-ticket`，和同一台 RabbitMQ 上的其他项目�
 
 ## 8. 面试追问
 
-- Q：消息会丢吗？→ 当前只保证生产者同步发送成功 + 消费端手动 ack 语义（auto ack + 异常抛出让容器重投），**没有开 publisher confirm**，极端情况下 broker 收到前宕机可能丢消息；改进方案是本地消息表或 publisher confirm + return。
+- Q：消息会丢吗？→ 抢票下单消息已开 publisher confirm + return：broker 未确认（nack）或路由失败被退回都会回补 Redis 预扣；消费端 ack 机制保证处理中宕机会重投。剩下的缺口是本地消息表 / 事务性 outbox（业务与消息同库事务的极端一致）。
 - Q：消息会重复吗？→ 会。at-least-once，所以消费端按订单号查重。
 - Q：消息顺序重要吗？→ 单条订单的下单和关单有先后依赖；关单消息延迟 60 秒才到，正常情况下一定晚于下单消息，如果下单消费积压超过 60 秒，关单消费者查不到订单会抛异常重试，最终一致。
 - Q：为什么关单用条件更新而不是先查再改？→ 支付和关单可能并发，先查再改有竞态；`UPDATE ... WHERE status = 1` 天然互斥，返回影响行数判断谁成功。

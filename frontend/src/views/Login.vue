@@ -54,8 +54,9 @@ async function sendCode() {
 
 async function login() {
   if (!code.value) return toast('请输入 6 位验证码', 'err')
-  const token = await request.post('/user/login', { phone: phone.value, code: code.value })
-  localStorage.setItem('token', token)
+  const data = await request.post('/user/login', { phone: phone.value, code: code.value })
+  localStorage.setItem('accessToken', data.accessToken)
+  localStorage.setItem('refreshToken', data.refreshToken)
   // 整页刷新让导航栏的登录态立即生效
   window.location.href = '/'
 }

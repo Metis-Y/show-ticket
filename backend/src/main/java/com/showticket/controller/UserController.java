@@ -70,13 +70,19 @@ public class UserController {
     }
 
     /**
-     * 登出功能
-     * @return 无
+     * 登出：注销 refresh token（access 短命自然过期）
      */
     @PostMapping("/logout")
-    public Result logout(){
-        // TODO 实现登出功能
-        return Result.fail("功能未完成");
+    public Result logout(@RequestParam("refreshToken") String refreshToken){
+        return userService.logout(refreshToken);
+    }
+
+    /**
+     * 刷新：用 refresh token 换新 access token（access 过期时前端自动调用，无感续期）
+     */
+    @PostMapping("/refresh")
+    public Result refresh(@RequestParam("refreshToken") String refreshToken){
+        return userService.refresh(refreshToken);
     }
 
     @GetMapping("/me")
