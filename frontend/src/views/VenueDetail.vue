@@ -59,6 +59,9 @@
         <div class="btn-row">
           <button v-if="saleState(s).ok" class="btn btn-primary" @click="grab(s.id)">立即抢票</button>
           <button v-else class="btn btn-ghost" disabled>{{ saleState(s).text }}</button>
+          <button class="btn btn-ghost" @click="toggleCollect(s.id)">
+            {{ collected.includes(s.id) ? '已收藏' : '收藏提醒' }}
+          </button>
         </div>
       </div>
     </article>
@@ -76,6 +79,8 @@ const router = useRouter()
 const venue = ref(null)
 const uv = ref(0)
 const shows = ref([])
+// 我收藏的演出 id，用于收藏按钮高亮
+const collected = ref([])
 
 onMounted(async () => {
   const id = route.params.id
@@ -83,7 +88,14 @@ onMounted(async () => {
   // 打开详情页即记录一次 UV（HyperLogLog）
   uv.value = await request.get('/venue/uv/' + id)
   shows.value = await request.get('/show/list/' + id) || []
+  await loadCollect()
 })
+
+// 只在登录后拉取收藏列表，游客直接跳过
+async function loadCollect() {
+  if (!localStorage.getItem('accessToken')) return
+  collected.value = await request.get('/show-collect/mine') || []
+}
 
 function fmt(t) {
   return String(t || '').replace('T', ' ').slice(0, 16)
@@ -135,5 +147,23 @@ async function pollOrder(orderId) {
     }
   }
   toast('订单确认较慢，稍后可在「我的订单」查看')
+}
+
+// 收藏 / 取消收藏某场演出，开售前由后端通过 WebSocket 推送提醒
+async function toggleCollect(showId) {
+  if (!localStorage.getItem('accessToken')) {
+    toast('请先登录后再收藏')
+    router.push('/login')
+    return
+  }
+  if (collected.value.includes(showId)) {
+    await request.delete('/show-collect/' + showId)
+    collected.value = collected.value.filter((id) => id !== showId)
+    toast('已取消收藏')
+  } else {
+    await request.post('/show-collect/' + showId)
+    collected.value = [...collected.value, showId]
+    toast('已收藏，开售前会提醒你')
+  }
 }
 </script>

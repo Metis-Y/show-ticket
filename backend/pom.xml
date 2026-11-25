@@ -70,6 +70,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-amqp</artifactId>
         </dependency>
+        <!-- WebSocket：演出开售提醒（STOMP over WebSocket） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-websocket</artifactId>
+        </dependency>
         <!-- JWT：无状态鉴权（access + refresh） -->
         <dependency>
             <groupId>io.jsonwebtoken</groupId>

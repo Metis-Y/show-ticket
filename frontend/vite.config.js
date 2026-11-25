@@ -12,6 +12,12 @@ export default defineConfig({
         target: 'http://127.0.0.1:8081',
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, '')
+      },
+      // WebSocket（STOMP）开发代理，前端统一走同源 /ws
+      '/ws': {
+        target: 'http://127.0.0.1:8081',
+        ws: true,
+        changeOrigin: true
       }
     }
   }

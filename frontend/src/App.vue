@@ -40,13 +40,19 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted } from 'vue'
 import toasts, { remove } from './toast'
+import { connectShowRemind, disconnectShowRemind } from './ws'
 
 // localStorage 非响应式，简单场景下用整页刷新兜底（登录/退出后 location.href 跳转）
 const logged = computed(() => !!localStorage.getItem('accessToken'))
 
+// 登录后建立 WebSocket，订阅演出开售提醒（未登录时内部直接返回）
+onMounted(() => connectShowRemind())
+onUnmounted(() => disconnectShowRemind())
+
 function logout() {
+  disconnectShowRemind()
   localStorage.removeItem('accessToken')
   localStorage.removeItem('refreshToken')
   window.location.href = '/login'
