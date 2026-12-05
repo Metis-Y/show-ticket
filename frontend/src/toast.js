@@ -22,7 +22,7 @@ export function ticketToast(orderId) {
     kind: 'ticket',
     stamp: '抢票成功',
     title: '订单 ' + orderId,
-    detail: '60 秒内未支付会自动取消'
+    detail: '5 分钟内未支付会自动取消'
   })
 }
 

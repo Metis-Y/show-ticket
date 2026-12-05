@@ -1,7 +1,7 @@
 <template>
   <div class="page-inner">
     <h1 class="page-title">我的订单</h1>
-    <p class="note">未支付订单 60 秒后由 RabbitMQ 延迟消息自动关单并回补库存。本页每 5 秒刷新，停在这里就能看到状态变化。</p>
+    <p class="note">未支付订单 5 分钟后由 RabbitMQ 延迟消息自动关单并回补库存。本页每 5 秒刷新，停在这里就能看到状态变化。</p>
 
     <div v-if="orders.length === 0" class="empty">还没有订单，去场馆页抢一张</div>
     <article v-for="o in orders" :key="o.id" class="ticket">
@@ -31,9 +31,12 @@
           </div>
         </dl>
         <p v-if="o.status === 4" class="rules">超时未支付，库存已回补</p>
-        <div class="btn-row" v-if="o.status === 1">
+        <div class="btn-row" v-if="o.status === 1 && hasPermission('order:buy')">
           <button class="btn btn-primary" @click="pay(o.id)">立即支付</button>
         </div>
+        <router-link v-if="[2, 3, 6].includes(o.status) && hasPermission('ticket:read')" to="/tickets">
+          查看电子票
+        </router-link>
       </div>
     </article>
   </div>
@@ -42,6 +45,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
 import request from '../api'
+import { hasPermission } from '../auth'
 import { toast } from '../toast'
 
 const orders = ref([])
@@ -78,10 +82,6 @@ function hhmm(t) {
 }
 
 onMounted(() => {
-  if (!localStorage.getItem('accessToken')) {
-    window.location.href = '/login'
-    return
-  }
   load()
   timer = setInterval(load, 5000)
 })

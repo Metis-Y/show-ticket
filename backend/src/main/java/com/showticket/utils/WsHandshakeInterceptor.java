@@ -9,6 +9,7 @@ import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 
 import jakarta.annotation.Resource;
+import java.time.Instant;
 import java.util.Map;
 
 /**
@@ -26,6 +27,7 @@ public class WsHandshakeInterceptor implements HandshakeInterceptor {
 
     /** 握手 attributes 里存 userId 的 key */
     public static final String USER_ID = "wsUserId";
+    public static final String EXPIRATION = "wsTokenExpiration";
 
     @Resource
     private JwtUtil jwtUtil;
@@ -42,7 +44,11 @@ public class WsHandshakeInterceptor implements HandshakeInterceptor {
         }
         try {
             Claims claims = jwtUtil.verify(token);
+            if (claims.getExpiration() == null || !Instant.now().isBefore(claims.getExpiration().toInstant())) {
+                return false;
+            }
             attributes.put(USER_ID, Long.valueOf(claims.getSubject()));
+            attributes.put(EXPIRATION, claims.getExpiration().toInstant());
             return true;
         } catch (Exception e) {
             // 过期 / 签名非法：拒绝握手

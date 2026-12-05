@@ -72,6 +72,8 @@ public class Show implements Serializable {
      * 演出类型
      */
     private Integer status;
+    private LocalDateTime startTime;
+    private LocalDateTime finishTime;
     /**
      * 库存
      */

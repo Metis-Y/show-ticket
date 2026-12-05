@@ -3,6 +3,7 @@ package com.showticket.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.showticket.dto.Result;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.showticket.dto.UserDTO;
 import com.showticket.entity.Review;
 import com.showticket.entity.User;
@@ -31,16 +32,19 @@ public class ReviewController {
     private IReviewService reviewService;
 
     @PostMapping
+    @PreAuthorize("hasAuthority('social:use')")
     public Result saveReview(@RequestBody Review review) {
         return reviewService.saveReview(review);
     }
 
     @PutMapping("/like/{id}")
+    @PreAuthorize("hasAuthority('social:use')")
     public Result likeReview(@PathVariable("id") Long id) {
         return reviewService.likeReview(id);
     }
 
     @GetMapping("/of/me")
+    @PreAuthorize("hasAuthority('social:use')")
     public Result queryMyReview(@RequestParam(value = "current", defaultValue = "1") Integer current) {
         // 获取登录用户
         UserDTO user = UserHolder.getUser();
@@ -58,16 +62,19 @@ public class ReviewController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('social:use')")
     public Result queryReviewById (@PathVariable("id") Long id){
         return reviewService.queryReviewById(id);
     }
 
     @GetMapping("/likes/{id}")
+    @PreAuthorize("hasAuthority('social:use')")
     public Result queryReviewLikes(@PathVariable("id") Long id) {
         return reviewService.queryReviewLikes(id);
     }
 
     @GetMapping("/of/user")
+    @PreAuthorize("hasAuthority('social:use')")
     public Result queryReviewByUserId(@RequestParam(value = "current", defaultValue = "1")
                                         Integer current,@RequestParam("id") Long id) {
         //根据用户查询
@@ -78,6 +85,7 @@ public class ReviewController {
     }
 
     @GetMapping("/of/follow")
+    @PreAuthorize("hasAuthority('social:use')")
     public Result queryReviewOfFollow(
             @RequestParam("lastId") Long max, @RequestParam(value = "offset", defaultValue = "0") Integer offset) {
         return reviewService.queryReviewOfFollow(max, offset);

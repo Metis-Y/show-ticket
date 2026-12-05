@@ -4,6 +4,7 @@ import com.showticket.entity.ShowStock;
 import com.showticket.entity.Venue;
 import com.showticket.service.IShowStockService;
 import com.showticket.service.impl.VenueServiceImpl;
+import com.showticket.support.ContainerIntegrationSupport;
 import com.showticket.utils.CacheClient;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -19,14 +20,18 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import static com.showticket.utils.RedisConstants.CACHE_VENUE_KEY;
+import static com.showticket.utils.RedisConstants.GRAB_STOCK_KEY;
+import static com.showticket.utils.RedisConstants.SHOW_WINDOW_KEY;
 import static com.showticket.utils.RedisConstants.VENUE_GEO_KEY;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 注意：这些测试会真实读写 MySQL 和 Redis。
- * 正常启动应用时 WarmupRunner 已经自动完成预热，这里保留用于手动重建 Redis 数据。
+ * 验证读取初始化数据并预热到隔离的 Redis。
  */
 @SpringBootTest
-class ShowTicketApplicationTests {
+class ShowTicketApplicationTests extends ContainerIntegrationSupport {
 
     @Resource
     private CacheClient cacheClient;
@@ -40,15 +45,28 @@ class ShowTicketApplicationTests {
     @Test
     void warmUpVenueCache() {
         for (Venue venue : venueService.list()) {
-            cacheClient.setWithLogicalExpire(
-                    CACHE_VENUE_KEY + venue.getId(), venue, 10L, TimeUnit.MINUTES);
+            String key = CACHE_VENUE_KEY + venue.getId();
+            try {
+                cacheClient.setWithLogicalExpire(key, venue, 10L, TimeUnit.MINUTES);
+                assertNotNull(stringRedisTemplate.opsForValue().get(key));
+            } finally {
+                stringRedisTemplate.delete(key);
+            }
         }
     }
 
     @Test
     void warmUpTicketStock() {
         List<ShowStock> stocks = showStockService.list();
-        stocks.forEach(stock -> showStockService.warmUp(stock.getShowId()));
+        for (ShowStock stock : stocks) {
+            Long id = stock.getShowId();
+            try {
+                showStockService.warmUp(id);
+                assertEquals(stock.getStock().toString(), stringRedisTemplate.opsForValue().get(GRAB_STOCK_KEY + id));
+            } finally {
+                stringRedisTemplate.delete(List.of(GRAB_STOCK_KEY + id, SHOW_WINDOW_KEY + id));
+            }
+        }
     }
 
     @Test
@@ -66,7 +84,12 @@ class ShowTicketApplicationTests {
                         new Point(venue.getX(), venue.getY())
                 ));
             }
-            stringRedisTemplate.opsForGeo().add(key, locations);
+            try {
+                stringRedisTemplate.opsForGeo().add(key, locations);
+                assertTrue(stringRedisTemplate.hasKey(key));
+            } finally {
+                stringRedisTemplate.delete(key);
+            }
         }
     }
 }

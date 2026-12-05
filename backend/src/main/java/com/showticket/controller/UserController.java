@@ -11,11 +11,13 @@ import com.showticket.service.IUserInfoService;
 import com.showticket.service.IUserService;
 import com.showticket.utils.UserHolder;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
 
 /**
  * <p>
@@ -64,9 +66,9 @@ public class UserController {
      * @param loginForm 登录参数，包含手机号、验证码；或者手机号、密码
      */
     @PostMapping("/login")
-    public Result login(@RequestBody LoginFormDTO loginForm, HttpSession session){
+    public Result login(@RequestBody LoginFormDTO loginForm){
         //登录功能
-        return userService.login(loginForm, session);
+        return userService.login(loginForm);
     }
 
     /**
@@ -93,7 +95,14 @@ public class UserController {
         return Result.ok(user);
     }
 
+    @GetMapping("/permissions")
+    public Result permissions(Authentication authentication) {
+        return Result.ok(authentication.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority).sorted().toList());
+    }
+
     @GetMapping("/info/{id}")
+    @PreAuthorize("hasAuthority('account:use')")
     public Result info(@PathVariable("id") Long userId){
         // 查询详情
         UserInfo info = userInfoService.getById(userId);
@@ -108,6 +117,7 @@ public class UserController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('account:use')")
     public Result queryUserById(@PathVariable("id") Long userId) {//查询详情
         User user = userService.getById(userId);
         if (user == null) {
@@ -121,12 +131,14 @@ public class UserController {
 
     //签到
     @PostMapping("/sign")
+    @PreAuthorize("hasAuthority('account:use')")
     public Result sign() {
         return userService.sign();
 
     }
 
     @GetMapping("/sign/count")
+    @PreAuthorize("hasAuthority('account:use')")
     public Result signCount() {
         return userService.signCount();
     }

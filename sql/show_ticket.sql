@@ -89,6 +89,8 @@ CREATE TABLE tb_show (
     actual_value BIGINT UNSIGNED          DEFAULT 0 COMMENT '原价（分）',
     type         TINYINT UNSIGNED         DEFAULT 0 COMMENT '票档类型',
     status       TINYINT UNSIGNED         DEFAULT 1 COMMENT '状态 1上架 0下架',
+    start_time   DATETIME                DEFAULT NULL COMMENT '演出开始时间',
+    finish_time  DATETIME                DEFAULT NULL COMMENT '演出结束时间',
     create_time  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
     update_time  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
@@ -244,6 +246,11 @@ INSERT INTO tb_show_stock (show_id, stock, begin_time, end_time) VALUES
 (8, 800, DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_ADD(NOW(), INTERVAL 30 DAY)),
 (9, 600, DATE_ADD(NOW(), INTERVAL 3 DAY), DATE_ADD(NOW(), INTERVAL 30 DAY)),
 (10, 700, DATE_SUB(NOW(), INTERVAL 1 DAY), DATE_ADD(NOW(), INTERVAL 30 DAY));
+
+-- 示例场次使用相对日期，导入全新库后仍可演示购票和退票。
+UPDATE tb_show sh JOIN tb_show_stock st ON st.show_id = sh.id
+SET sh.start_time = DATE_ADD(st.end_time, INTERVAL 2 HOUR),
+    sh.finish_time = DATE_ADD(st.end_time, INTERVAL 4 HOUR);
 
 INSERT INTO tb_review (id, venue_id, user_id, title, images, content, liked, comments) VALUES
 (1, 1, 2, '梅奔的声场是真的顶', '/imgs/reviews/1.jpg', '内场第三排，灯牌和应援色全开的时候鸡皮疙瘩起来了。散场地铁 8 号线人有点多，建议提前 10 分钟走。', 12, 2),

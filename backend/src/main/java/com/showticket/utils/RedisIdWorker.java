@@ -11,8 +11,9 @@ import java.time.format.DateTimeFormatter;
 /**
  * 基于 Redis 自增的全局唯一 ID 生成器
  *
- * 64 位 long 拆成两段：高 31 位时间戳（相对 BEGIN_TIMESTAMP 的秒数）+ 低 32 位当日序列号，
+ * long 拆成两段：高位时间戳（相对 BEGIN_TIMESTAMP 的秒数）+ 低 20 位当日序列号，
  * 所以生成的 ID 整体递增，订单按时间排序天然有序。
+ * 序列只留 20 位（每天约 104 万上限），使 ID 落在 15 位左右，处于 JS 安全整数范围内，前端无需转字符串。
  */
 @Component
 public class RedisIdWorker {
@@ -22,8 +23,8 @@ public class RedisIdWorker {
     @Resource
     private StringRedisTemplate stringRedisTemplate;
 
-    // 序列号占低 32 位，所以每秒钟最多 2^32 个 ID
-    private static final int COUNT_BITS = 32;
+    // 序列号占低 20 位，每天最多 2^20≈104 万个 ID；够用且让 ID 落在 JS 安全整数范围（约 15 位）
+    private static final int COUNT_BITS = 20;
 
 
     /**
@@ -35,7 +36,7 @@ public class RedisIdWorker {
         long nowSecond = now.toEpochSecond(ZoneOffset.UTC);
         long timestamp = nowSecond - BEGIN_TIMESTAMP;
 
-        // 2. 序列号部分：key 里带日期，计数每天归零，避免无限增长溢出 32 位
+        // 2. 序列号部分：key 里带日期，计数每天归零，避免无限增长溢出 20 位
         String date = now.format(DateTimeFormatter.ofPattern("yyyy:MM:dd"));
         long count = stringRedisTemplate.opsForValue()
                 .increment(RedisConstants.KEY_PREFIX + "icr:" + keyPrefix + ":" + date);

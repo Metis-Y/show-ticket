@@ -3,7 +3,7 @@ package com.showticket.controller;
 
 import com.showticket.dto.Result;
 import com.showticket.service.ITicketOrderService;
-import com.showticket.utils.RateLimit;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.annotation.Resource;
@@ -27,7 +27,7 @@ public class TicketOrderController {
      * 抢票（Redis + Lua 预扣库存，MQ 异步落库）
      */
     @PostMapping("grab/{id}")
-    @RateLimit(capacity = 500, rate = 500)
+    @PreAuthorize("hasAuthority('order:buy')")
     public Result grabTicket(@PathVariable("id") Long showId) {
         return ticketOrderService.grabTicket(showId);
     }
@@ -36,6 +36,7 @@ public class TicketOrderController {
      * 查询订单详情
      */
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('order:read')")
     public Result queryOrderById(@PathVariable("id") Long orderId) {
         return ticketOrderService.queryOrderById(orderId);
     }
@@ -44,6 +45,7 @@ public class TicketOrderController {
      * 我的订单
      */
     @GetMapping("/of/me")
+    @PreAuthorize("hasAuthority('order:read')")
     public Result queryMyOrders() {
         return ticketOrderService.queryMyOrders();
     }
@@ -52,6 +54,7 @@ public class TicketOrderController {
      * 支付订单
      */
     @PostMapping("/pay/{id}")
+    @PreAuthorize("hasAuthority('order:buy')")
     public Result payOrder(@PathVariable("id") Long orderId) {
         return ticketOrderService.payOrder(orderId);
     }

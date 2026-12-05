@@ -1,7 +1,5 @@
 package com.showticket.service.impl;
 
-import cn.hutool.core.bean.BeanUtil;
-import cn.hutool.core.bean.copier.CopyOptions;
 import cn.hutool.core.util.RandomUtil;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.showticket.dto.LoginFormDTO;
@@ -15,7 +13,7 @@ import com.showticket.utils.JwtUtil;
 import com.showticket.utils.RegexUtils;
 import com.showticket.utils.UserHolder;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.connection.BitFieldSubCommands;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -23,20 +21,16 @@ import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.Resource;
-import jakarta.servlet.http.HttpSession;
 
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import static com.showticket.utils.RedisConstants.*;
-import static com.showticket.utils.SystemConstants.USER_NICK_NAME_PREFIX;
 
 /**
  * <p>
@@ -54,10 +48,8 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
     private StringRedisTemplate stringRedisTemplate;
     @Resource
     private JwtUtil jwtUtil;
-    @Value("${app.auth.mode:jwt}")
-    private String authMode;
-
-    private final UserMapper userMapper;
+    @Resource
+    private UserRegistrationService registrationService;
 
     /** 验证码发送限流脚本：手机号冷却 + IP 小时配额，原子执行 */
     private static final DefaultRedisScript<Long> SEND_CODE_LIMIT_SCRIPT;
@@ -66,10 +58,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         SEND_CODE_LIMIT_SCRIPT = new DefaultRedisScript<>();
         SEND_CODE_LIMIT_SCRIPT.setLocation(new ClassPathResource("send_code_limit.lua"));
         SEND_CODE_LIMIT_SCRIPT.setResultType(Long.class);
-    }
-
-    public UserServiceImpl(UserMapper userMapper) {
-        this.userMapper = userMapper;
     }
 
     //校检手机号，发送验证码
@@ -106,14 +94,14 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
         //session.setAttribute("code",code);
         stringRedisTemplate.opsForValue().set(LOGIN_CODE_KEY+phone,code,LOGIN_CODE_TTL, TimeUnit.MINUTES);
 
-        log.debug("发送验证码成功{}给{}", code, phone);
+        log.info("发送验证码成功{}给{}", code, phone);
 
         return Result.ok();
     }
 
     //登录功能
     @Override
-    public Result login(LoginFormDTO loginForm, HttpSession session) {
+    public Result login(LoginFormDTO loginForm) {
 
         String code = loginForm.getCode();
         String phone=loginForm.getPhone();
@@ -132,7 +120,6 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
             return Result.fail("验证码错误次数过多，请 " + minutes + " 分钟后再试");
         }
 
-        //String cacheCode = (String) session.getAttribute("code");
         String cacheCode = stringRedisTemplate.opsForValue().get(LOGIN_CODE_KEY+phone);
 
         //校检验证码
@@ -153,35 +140,25 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
 
         //不存在
         if(user==null){
-            user = createUserWithPhone(phone);
+            try {
+                user = registrationService.register(phone);
+            } catch (DuplicateKeyException e) {
+                // 并发首次登录时，复用先提交的账号及默认角色。
+                user = query().eq("phone", phone).one();
+                if (user == null) {
+                    throw e;
+                }
+            }
         }
 
-        //保存UserDTO所需要的信息，避免返回敏感信息
-        UserDTO userDTO = BeanUtil.copyProperties(user, UserDTO.class);
-
-        // JWT 模式（默认）：双 token，access 无状态验签 + refresh 存 Redis 可失效
-        if ("jwt".equalsIgnoreCase(authMode)) {
-            String accessToken = jwtUtil.issueAccess(user.getId(), user.getNickName(), user.getIcon());
-            String refreshToken = UUID.randomUUID().toString();
-            stringRedisTemplate.opsForValue().set(LOGIN_REFRESH_KEY + refreshToken,
-                    user.getId().toString(), LOGIN_REFRESH_DAYS, TimeUnit.DAYS);
-            LoginResultDTO result = new LoginResultDTO();
-            result.setAccessToken(accessToken);
-            result.setRefreshToken(refreshToken);
-            return Result.ok(result);
-        }
-
-        // 旧版：有状态 token（UUID 存 Redis Hash + 滑动续期），保留作对照/回退
-        String token = UUID.randomUUID().toString();
-        Map<String, Object> userMap = BeanUtil.beanToMap(userDTO, new HashMap<>(),
-                CopyOptions.create()
-                        .setIgnoreNullValue(true)
-                        .setFieldValueEditor((fieldName, fieldValue) ->
-                                fieldValue == null ? null : fieldValue.toString()));
-        String tokenKey = LOGIN_USER_KEY + token;
-        stringRedisTemplate.opsForHash().putAll(tokenKey, userMap);
-        stringRedisTemplate.expire(tokenKey, LOGIN_USER_TTL, TimeUnit.MINUTES);
-        return Result.ok(token);
+        String accessToken = jwtUtil.issueAccess(user.getId(), user.getNickName(), user.getIcon());
+        String refreshToken = UUID.randomUUID().toString();
+        stringRedisTemplate.opsForValue().set(LOGIN_REFRESH_KEY + refreshToken,
+                user.getId().toString(), LOGIN_REFRESH_DAYS, TimeUnit.DAYS);
+        LoginResultDTO result = new LoginResultDTO();
+        result.setAccessToken(accessToken);
+        result.setRefreshToken(refreshToken);
+        return Result.ok(result);
     }
 
     //签到
@@ -266,14 +243,5 @@ public class UserServiceImpl extends ServiceImpl<UserMapper, User> implements IU
     public Result logout(String refreshToken) {
         stringRedisTemplate.delete(LOGIN_REFRESH_KEY + refreshToken);
         return Result.ok();
-    }
-
-    private User createUserWithPhone(String phone) {
-
-        User user = new User();
-        user.setPhone(phone);
-        user.setNickName(USER_NICK_NAME_PREFIX + RandomUtil.randomString(10));
-        save(user);
-        return user;
     }
 }

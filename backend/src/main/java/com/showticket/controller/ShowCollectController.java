@@ -1,6 +1,7 @@
 package com.showticket.controller;
 
 import com.showticket.dto.Result;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.showticket.utils.UserHolder;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -20,6 +21,7 @@ import static com.showticket.utils.RedisConstants.USER_COLLECT_KEY;
  * 白名单内，未登录会被 LoginInterceptor 拦下。</p>
  */
 @RestController
+@PreAuthorize("hasAuthority('social:use')")
 @RequestMapping("/show-collect")
 public class ShowCollectController {
 

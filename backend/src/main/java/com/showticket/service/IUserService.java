@@ -5,7 +5,6 @@ import com.showticket.dto.LoginFormDTO;
 import com.showticket.dto.Result;
 import com.showticket.entity.User;
 
-import jakarta.servlet.http.HttpSession;
 
 /**
  * <p>
@@ -19,7 +18,7 @@ public interface IUserService extends IService<User> {
 
     Result sendCode(String phone, String clientIp);
 
-    Result login(LoginFormDTO loginForm, HttpSession session);
+    Result login(LoginFormDTO loginForm);
 
     Result sign();
 

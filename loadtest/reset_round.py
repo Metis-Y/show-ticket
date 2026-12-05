@@ -10,7 +10,7 @@
 （开售窗口 show-ticket:ticket:window:{showId} 不动，预热写过就一直有效）
 
 为什么建议 --purge-mq，以及"清了还在重试"是怎么回事：
-  · 上一轮发出的「60 秒延迟关单」消息到期后进 ticket.timeout.queue；
+  · 上一轮发出的「5 分钟延迟关单」消息到期后进 ticket.timeout.queue；
     如果此时订单已被 TRUNCATE，消费者找不到订单 → 抛异常 → Spring 重试
     （max-attempts=3，退避 1s/2s）→ 重试耗尽后进死信队列。
   · 管理台的 purge 只能清「还没投递出去」的消息（ready）；
@@ -54,7 +54,7 @@ REDIS_KEY_ORDER_SET = "show-ticket:ticket:order:{}"
 
 # 与后端 RabbitMqConfig 里的队列名一致
 MQ_QUEUES = (
-    "ticket.delay.queue",    # 延迟关单消息（60 秒 TTL，复位后到期会变噪音）
+    "ticket.delay.queue",    # 延迟关单消息（5 分钟 TTL，复位后到期会变噪音）
     "ticket.timeout.queue",  # 延迟到期后的超时关单队列
     "ticket.grab.queue",     # 异步下单消息
     "ticket.dead.queue",     # 重试耗尽的死信
@@ -190,9 +190,14 @@ def main():
                 cur.execute("UPDATE tb_show_stock SET stock=%s WHERE show_id=%s",
                             (args.stock, args.show))
                 print(f"[OK] MySQL: tb_show_stock 库存 {row[0]} -> {args.stock}")
-            cur.execute("TRUNCATE TABLE tb_ticket_order")
+            # 先删子表再删订单：ticket.order_id 外键引用 tb_ticket_order，
+            # 直接 TRUNCATE 会被外键拒绝（即使子表为空）。
+            cur.execute("DELETE FROM ticket_verify WHERE ticket_id IN "
+                        "(SELECT id FROM ticket WHERE show_id=%s)", (args.show,))
+            cur.execute("DELETE FROM ticket WHERE show_id=%s", (args.show,))
+            cur.execute("DELETE FROM tb_ticket_order WHERE show_id=%s", (args.show,))
         conn.commit()
-        print(f"[OK] MySQL: tb_ticket_order 已清空（show_id={args.show}）")
+        print(f"[OK] MySQL: ticket_verify / ticket / tb_ticket_order 已清空（show_id={args.show}）")
     finally:
         conn.close()
 

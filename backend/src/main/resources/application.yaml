@@ -48,9 +48,8 @@ mybatis-plus:
   type-aliases-package: com.showticket.entity # 别名扫描包
 app:
   order:
-    # 订单超时时间（毫秒），延迟队列的 TTL。
-    # 演示用 1 分钟方便验证；生产可改成 15 * 60 * 1000
-    timeout-ms: 60000
+    # 订单超时时间（毫秒），延迟队列的 TTL。5 分钟未支付自动关单。
+    timeout-ms: 300000
   grab:
     # 抢票落库模式：async=MQ 异步削峰（默认）；sync=请求线程内直接落库（无削峰对照）
     mode: async
@@ -58,14 +57,13 @@ app:
     # 启动时把「场馆 GEO + 场馆缓存 + 票档库存」预热到 Redis
     enabled: true
   auth:
-    # 鉴权模式：jwt=双 token（默认）；token=旧版 UUID 有状态令牌（保留作对照/回退）
-    mode: jwt
+    permissions-ttl: 30m
   remind:
     # 演出开售前多少分钟推送 WebSocket 提醒
     advance-minutes: 15
 jwt:
-  # HS256 密钥（32 字节），生产应从环境变量/配置中心注入，勿硬编码进仓库
-  secret: 0123456789abcdef0123456789abcdef
+  # 多实例或需要跨重启复用 access token 时，配置相同的高熵密钥（至少 32 字节）。
+  secret: ${SHOW_TICKET_JWT_SECRET:}
   # access token 有效期（分钟）；refresh token 7 天见 RedisConstants.LOGIN_REFRESH_DAYS
   access-expire-minutes: 15
 logging:

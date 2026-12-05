@@ -10,8 +10,6 @@ public class RedisConstants {
 
     public static final String LOGIN_CODE_KEY = KEY_PREFIX + "login:code:";
     public static final Long LOGIN_CODE_TTL = 2L;
-    public static final String LOGIN_USER_KEY = KEY_PREFIX + "login:token:";
-    public static final Long LOGIN_USER_TTL = 30L;
     /** 登录 refresh token（长命，value=userId），配合 JWT access token 做无感刷新与主动失效 */
     public static final String LOGIN_REFRESH_KEY = KEY_PREFIX + "login:refresh:";
     public static final Long LOGIN_REFRESH_DAYS = 7L;
@@ -71,4 +69,17 @@ public class RedisConstants {
     public static final String SHOW_REMIND_KEY = KEY_PREFIX + "show:remind:";
     /** 提醒去重标记 TTL（秒）：1 天 */
     public static final Long SHOW_REMIND_TTL = 86400L;
+
+    /** 候补队列：ZSet，member=userId，score=登记时间（先到先得） */
+    public static final String WAITLIST_KEY = KEY_PREFIX + "waitlist:";
+    /** 候补人数上限 */
+    public static final Long WAITLIST_LIMIT = 500L;
+    /** 候补派发预出票记录（Hash：userId / showId） */
+    public static final String WAIT_BOOK_KEY = KEY_PREFIX + "wait:book:";
+    /** 预出票记录索引：ZSet，member=orderId，score=派发时间戳（对账扫表用） */
+    public static final String WAIT_BOOKING_KEY = KEY_PREFIX + "wait:booking";
+    /** 预出票记录 TTL（秒） */
+    public static final Long WAIT_BOOK_TTL = 600L;
+    /** 预出票对账超时（毫秒）：超时仍无订单则撤销预扣并重新派发 */
+    public static final Long WAIT_BOOK_TIMEOUT_MS = 60000L;
 }

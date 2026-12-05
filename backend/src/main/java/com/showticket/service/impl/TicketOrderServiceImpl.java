@@ -9,6 +9,8 @@ import com.showticket.mq.TicketMessageProducer;
 import com.showticket.mq.TicketOrderMessage;
 import com.showticket.service.IShowStockService;
 import com.showticket.service.ITicketOrderService;
+import com.showticket.service.IWaitlistService;
+import com.showticket.ticket.TicketService;
 import com.showticket.utils.RedisIdWorker;
 import com.showticket.utils.TicketCompensator;
 import com.showticket.utils.UserHolder;
@@ -20,6 +22,8 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import jakarta.annotation.Resource;
 import java.time.Instant;
@@ -65,6 +69,10 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
     private TicketMessageProducer ticketMessageProducer;
     @Resource
     private TicketCompensator ticketCompensator;
+    @Resource
+    private IWaitlistService waitlistService;
+    @Resource
+    private TicketService ticketService;
 
     /**
      * 对照实验开关：async=MQ 异步落库（默认，线上实现）
@@ -138,7 +146,8 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
         }
 
         // 落库是异步的：写「创建中」标记，查询接口在订单还没落库时返回「处理中」，前端据此短轮询
-        stringRedisTemplate.opsForValue().set(ORDER_CREATING_KEY + orderId, "1", ORDER_CREATING_TTL, TimeUnit.SECONDS);
+        stringRedisTemplate.opsForValue().set(ORDER_CREATING_KEY + orderId, "user:" + userId,
+                ORDER_CREATING_TTL, TimeUnit.SECONDS);
 
         // 3. 投递延迟关单消息，TTL 到期后转投超时队列。
         //    这一步失败不回补 Redis：抢票消息已发出、订单会落库，此时回补会造成 Redis/DB 库存不一致
@@ -260,6 +269,7 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
         if (!updated) {
             return Result.fail("订单状态已变更，请刷新后重试");
         }
+        ticketService.issue(order, now);
         return Result.ok();
     }
 
@@ -300,6 +310,21 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
                 .update();
         ticketCompensator.compensate(orderId, order.getShowId(), order.getUserId());
         log.info("[关单] 超时未支付，已取消并回补库存 orderId={}, showId={}", orderId, order.getShowId());
+
+        // 票已释放：事务提交后再尝试派发给候补者。
+        // 必须等提交后（afterCommit），否则事务一旦回滚，票已经派出去会造成超卖。
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    try {
+                        waitlistService.dispatch(order.getShowId());
+                    } catch (Exception e) {
+                        log.error("[关单] 候补派发异常 showId={}", order.getShowId(), e);
+                    }
+                }
+            });
+        }
         return true;
     }
 
@@ -310,7 +335,8 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
         TicketOrder order = getById(orderId);
         if (order == null) {
             // 订单还没落库（抢票消息在 MQ 排队），但「创建中」标记在：返回成功、data 为空，前端据此继续轮询
-            if (Boolean.TRUE.equals(stringRedisTemplate.hasKey(ORDER_CREATING_KEY + orderId))) {
+            String owner = stringRedisTemplate.opsForValue().get(ORDER_CREATING_KEY + orderId);
+            if (("user:" + userId).equals(owner)) {
                 return Result.ok(null);
             }
             return Result.fail("订单不存在");

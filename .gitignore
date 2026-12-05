@@ -22,3 +22,5 @@ loadtest/__pycache__/
 
 # 面试问答（答案 key）仅保留本地；设计文档正常入库
 docs/面试问答.md
+docs/RBAC-面试笔记.md
+docs/核销-面试笔记.md

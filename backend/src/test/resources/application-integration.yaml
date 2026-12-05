@@ -1,0 +1,23 @@
+spring:
+  data:
+    redis:
+      database: 0
+      ssl:
+        enabled: false
+  rabbitmq:
+    virtual-host: /
+    listener:
+      simple:
+        # 跨消息顺序断言依赖一个消费者，HTTP 并发仍由测试用例控制。
+        concurrency: 1
+        max-concurrency: 1
+        prefetch: 1
+
+app:
+  warmup:
+    enabled: false
+  grab:
+    mode: async
+  order:
+    # 避免未支付订单在断言期间被延迟队列或扫表任务关闭。
+    timeout-ms: 1800000

@@ -33,12 +33,15 @@
 
 <script setup>
 import { ref, onUnmounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import request from '../api'
 import { toast } from '../toast'
 
 const phone = ref('13800000001')
 const code = ref('')
 const cooldown = ref(0)
+const route = useRoute()
+const router = useRouter()
 let timer = null
 
 async function sendCode() {
@@ -58,7 +61,11 @@ async function login() {
   localStorage.setItem('accessToken', data.accessToken)
   localStorage.setItem('refreshToken', data.refreshToken)
   // 整页刷新让导航栏的登录态立即生效
-  window.location.href = '/'
+  const redirect = route.query.redirect
+  const destination = typeof redirect === 'string' && /^\/(?!\/)[^\\]*$/.test(redirect)
+    ? router.resolve(redirect)
+    : null
+  window.location.href = destination?.meta.permission ? destination.href : '/'
 }
 
 onUnmounted(() => clearInterval(timer))

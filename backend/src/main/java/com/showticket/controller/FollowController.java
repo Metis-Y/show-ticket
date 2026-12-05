@@ -2,6 +2,7 @@ package com.showticket.controller;
 
 
 import com.showticket.dto.Result;
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.showticket.service.IFollowService;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +18,7 @@ import jakarta.annotation.Resource;
  * @since 2026-01-01
  */
 @RestController
+@PreAuthorize("hasAuthority('social:use')")
 @RequestMapping("/follow")
 public class FollowController {
 

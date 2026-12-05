@@ -57,9 +57,10 @@
         </dl>
         <p v-if="s.rules" class="rules">{{ s.rules }}</p>
         <div class="btn-row">
-          <button v-if="saleState(s).ok" class="btn btn-primary" @click="grab(s.id)">立即抢票</button>
-          <button v-else class="btn btn-ghost" disabled>{{ saleState(s).text }}</button>
-          <button class="btn btn-ghost" @click="toggleCollect(s.id)">
+          <button v-if="saleState(s).ok && canBuy()" class="btn btn-primary" @click="grab(s.id)">立即抢票</button>
+          <button v-else-if="!saleState(s).ok" class="btn btn-ghost" disabled>{{ saleState(s).text }}</button>
+          <button v-if="s.stock === 0 && canBuy()" class="btn btn-ghost" @click="joinWaitlist(s.id)">候补</button>
+          <button v-if="!hasSession() || hasPermission('social:use')" class="btn btn-ghost" @click="toggleCollect(s.id)">
             {{ collected.includes(s.id) ? '已收藏' : '收藏提醒' }}
           </button>
         </div>
@@ -72,6 +73,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import request from '../api'
+import { hasPermission, hasSession } from '../auth'
 import { toast, ticketToast } from '../toast'
 
 const route = useRoute()
@@ -93,12 +95,16 @@ onMounted(async () => {
 
 // 只在登录后拉取收藏列表，游客直接跳过
 async function loadCollect() {
-  if (!localStorage.getItem('accessToken')) return
+  if (!hasPermission('social:use')) return
   collected.value = await request.get('/show-collect/mine') || []
 }
 
 function fmt(t) {
   return String(t || '').replace('T', ' ').slice(0, 16)
+}
+
+function canBuy() {
+  return !hasSession() || hasPermission('order:buy')
 }
 
 function yuan(v) {
@@ -165,5 +171,16 @@ async function toggleCollect(showId) {
     collected.value = [...collected.value, showId]
     toast('已收藏，开售前会提醒你')
   }
+}
+
+// 售罄后登记候补：返回当前排位；派发成功由 WebSocket 推送提醒
+async function joinWaitlist(showId) {
+  if (!localStorage.getItem('accessToken')) {
+    toast('请先登录后再候补')
+    router.push('/login')
+    return
+  }
+  const res = await request.post('/show-waitlist/' + showId)
+  toast(`已加入候补，当前第 ${res.position} 位`)
 }
 </script>

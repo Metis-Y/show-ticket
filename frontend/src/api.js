@@ -13,9 +13,8 @@ request.interceptors.request.use((config) => {
   return config
 })
 
-// 单飞刷新：并发多个 401 时只触发一次刷新，其余请求排队等新 token
-let isRefreshing = false
-let pendingRequests = []
+// 并发 401 共用一次刷新。
+let refreshing
 
 async function refreshAccessToken() {
   const refreshToken = localStorage.getItem('refreshToken')
@@ -26,49 +25,44 @@ async function refreshAccessToken() {
   return body.success ? body.data : null
 }
 
-function flush(newAccess) {
-  pendingRequests.forEach((cb) => cb(newAccess))
-  pendingRequests = []
-}
-
 request.interceptors.response.use(
   (resp) => {
     const body = resp.data
-    if (body.success) return body.data
+    if (resp.config.rawResult) return body
+    if (body.success) return resp.config.withTotal ? body : body.data
     toast(body.errorMsg || '请求失败，请稍后重试', 'err')
     return Promise.reject(new Error(body.errorMsg))
   },
   async (err) => {
     const { response, config } = err
-    const needAuth = response && response.status === 401 && !config._retried && localStorage.getItem('refreshToken')
-    if (needAuth) {
-      if (isRefreshing) {
-        // 已有请求在刷新：排队，刷新完拿新 token 重试
-        return new Promise((resolve, reject) => {
-          pendingRequests.push((newAccess) => {
-            if (!newAccess) return reject(err)
-            config.headers.authorization = newAccess
-            resolve(request(config))
-          })
-        })
+    if (response?.status === 401) {
+      if (!config._retried && localStorage.getItem('refreshToken')) {
+        config._retried = true
+        if (!refreshing) {
+          refreshing = refreshAccessToken().then((token) => {
+            if (token) localStorage.setItem('accessToken', token)
+            return token
+          }).finally(() => { refreshing = undefined })
+        }
+        let token
+        try {
+          token = await refreshing
+        } catch (refreshError) {
+          if (!refreshError.response || refreshError.response.status >= 500) {
+            toast('登录状态暂时无法刷新，请稍后重试', 'err')
+            return Promise.reject(refreshError)
+          }
+        }
+        if (token) return request(config)
       }
-      config._retried = true
-      isRefreshing = true
-      const newAccess = await refreshAccessToken()
-      isRefreshing = false
-      if (newAccess) {
-        localStorage.setItem('accessToken', newAccess)
-        flush(newAccess)
-        config.headers.authorization = newAccess
-        return request(config)
-      }
-      flush(null)
       localStorage.removeItem('accessToken')
       localStorage.removeItem('refreshToken')
-      window.location.href = '/login'
+      if (!config.silentAuth) window.location.href = '/login'
       return Promise.reject(err)
     }
-    toast('网络异常，请检查后端服务是否已启动', 'err')
+    if (!config?.silentAuth) {
+      toast(response?.data?.errorMsg || '网络异常，请检查后端服务是否已启动', 'err')
+    }
     return Promise.reject(err)
   }
 )

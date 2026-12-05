@@ -43,12 +43,13 @@ def make_jwt(user_id: int) -> str:
 def main():
     ap = argparse.ArgumentParser(description="生成压测用登录 JWT（access token）")
     ap.add_argument("--count", type=int, default=500, help="虚拟用户数（= tokens.csv 行数）")
+    ap.add_argument("--start-id", type=int, default=1, help="起始 userId（sub），需对应 tb_user 中真实存在且绑定 USER 角色的用户")
     ap.add_argument("--csv", default="tokens.csv", help="输出 CSV 路径（相对 loadtest/ 目录）")
     args = ap.parse_args()
 
     csv_path = args.csv if os.path.isabs(args.csv) else os.path.join(SCRIPT_DIR, args.csv)
     with open(csv_path, "w", encoding="utf-8", newline="") as f:
-        f.write("\n".join(make_jwt(i) for i in range(1, args.count + 1)) + "\n")
+        f.write("\n".join(make_jwt(args.start_id + i) for i in range(args.count)) + "\n")
 
     print(f"[OK] {args.count} 个 JWT 已写入 {csv_path}（HS256，密钥须与 application.yaml jwt.secret 一致）")
 

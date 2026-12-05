@@ -1,19 +1,12 @@
 package com.showticket.utils;
 
 import com.showticket.dto.UserDTO;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 public class UserHolder {
-    private static final ThreadLocal<UserDTO> tl = new ThreadLocal<>();
-
-    public static void saveUser(UserDTO user){
-        tl.set(user);
-    }
-
-    public static UserDTO getUser(){
-        return tl.get();
-    }
-
-    public static void removeUser(){
-        tl.remove();
+    public static UserDTO getUser() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.getPrincipal() instanceof UserDTO user ? user : null;
     }
 }

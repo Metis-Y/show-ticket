@@ -60,7 +60,7 @@ public class RabbitMqConfig {
     public static final String DEAD_ROUTING_KEY = "ticket.dead";
 
     /** 订单超时时间(毫秒)，同时作为延迟队列的 TTL */
-    @Value("${app.order.timeout-ms:60000}")
+    @Value("${app.order.timeout-ms:300000}")
     private long timeoutMs;
 
     /** 业务主交换机：抢票、延迟、超时消息的入口 */
