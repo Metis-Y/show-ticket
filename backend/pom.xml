@@ -16,6 +16,9 @@
     <properties>
         <java.version>21</java.version>
         <lombok.version>1.18.38</lombok.version>
+        <!-- 覆盖 Spring Boot BOM 默认的 1.21.3：该版本内嵌 docker-java 仍用 API 1.32，
+             新版 Docker Engine 要求 >=1.40；1.21.4 适配了近期 Docker Engine 变化。 -->
+        <testcontainers.version>1.21.4</testcontainers.version>
     </properties>
     <dependencies>
         <dependency>
