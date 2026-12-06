@@ -9,7 +9,6 @@ import com.showticket.mq.TicketMessageProducer;
 import com.showticket.mq.TicketOrderMessage;
 import com.showticket.service.IShowStockService;
 import com.showticket.service.ITicketOrderService;
-import com.showticket.service.IWaitlistService;
 import com.showticket.ticket.TicketService;
 import com.showticket.utils.RedisIdWorker;
 import com.showticket.utils.TicketCompensator;
@@ -22,8 +21,6 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import jakarta.annotation.Resource;
 import java.time.Instant;
@@ -69,9 +66,7 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
     private TicketMessageProducer ticketMessageProducer;
     @Resource
     private TicketCompensator ticketCompensator;
-    @Resource
-    private IWaitlistService waitlistService;
-    @Resource
+        @Resource
     private TicketService ticketService;
 
     /**
@@ -311,20 +306,6 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
         ticketCompensator.compensate(orderId, order.getShowId(), order.getUserId());
         log.info("[关单] 超时未支付，已取消并回补库存 orderId={}, showId={}", orderId, order.getShowId());
 
-        // 票已释放：事务提交后再尝试派发给候补者。
-        // 必须等提交后（afterCommit），否则事务一旦回滚，票已经派出去会造成超卖。
-        if (TransactionSynchronizationManager.isSynchronizationActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    try {
-                        waitlistService.dispatch(order.getShowId());
-                    } catch (Exception e) {
-                        log.error("[关单] 候补派发异常 showId={}", order.getShowId(), e);
-                    }
-                }
-            });
-        }
         return true;
     }
 

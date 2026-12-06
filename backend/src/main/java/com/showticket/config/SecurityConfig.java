@@ -58,7 +58,7 @@ public class SecurityConfig {
                         .requestMatchers(
                                 reads("/user/me", "/user/permissions", "/user/info/{id}", "/user/{id}",
                                         "/user/sign/count", "/ticket-order/{id}", "/ticket-order/of/me",
-                                        "/show-collect/mine", "/show-waitlist/position/{showId}",
+                                        "/show-collect/mine",
                                         "/follow/or/not/{id}", "/follow/common/{id}",
                                         "/review/of/me", "/review/{id}", "/review/likes/{id}",
                                         "/review/of/user", "/review/of/follow",
@@ -67,10 +67,10 @@ public class SecurityConfig {
                                         "/admin/operation-logs", "/admin/operation-logs/{id}"),
                                 routes(HttpMethod.POST, "/user/sign", "/ticket-order/grab/{id}",
                                         "/ticket-order/pay/{id}", "/show-collect/{showId}",
-                                        "/show-waitlist/{showId}", "/review", "/upload/review",
+                                        "/review", "/upload/review",
                                         "/tickets/{id}/refund", "/staff/ticket-verifications"),
                                 routes(HttpMethod.PUT, "/follow/{id}/{isFollow}", "/review/like/{id}"),
-                                routes(HttpMethod.DELETE, "/show-collect/{showId}", "/show-waitlist/{showId}")
+                                routes(HttpMethod.DELETE, "/show-collect/{showId}")
                         ).authenticated()
                         .anyRequest().denyAll())
                 .addFilterBefore(new JwtAuthenticationFilter(jwt, permissions, json, NO_ACCESS_TOKEN, PUBLIC),

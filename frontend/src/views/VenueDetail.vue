@@ -59,7 +59,6 @@
         <div class="btn-row">
           <button v-if="saleState(s).ok && canBuy()" class="btn btn-primary" @click="grab(s.id)">立即抢票</button>
           <button v-else-if="!saleState(s).ok" class="btn btn-ghost" disabled>{{ saleState(s).text }}</button>
-          <button v-if="s.stock === 0 && canBuy()" class="btn btn-ghost" @click="joinWaitlist(s.id)">候补</button>
           <button v-if="!hasSession() || hasPermission('social:use')" class="btn btn-ghost" @click="toggleCollect(s.id)">
             {{ collected.includes(s.id) ? '已收藏' : '收藏提醒' }}
           </button>
@@ -171,16 +170,5 @@ async function toggleCollect(showId) {
     collected.value = [...collected.value, showId]
     toast('已收藏，开售前会提醒你')
   }
-}
-
-// 售罄后登记候补：返回当前排位；派发成功由 WebSocket 推送提醒
-async function joinWaitlist(showId) {
-  if (!localStorage.getItem('accessToken')) {
-    toast('请先登录后再候补')
-    router.push('/login')
-    return
-  }
-  const res = await request.post('/show-waitlist/' + showId)
-  toast(`已加入候补，当前第 ${res.position} 位`)
 }
 </script>

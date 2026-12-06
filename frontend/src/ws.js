@@ -36,15 +36,6 @@ export function connectShowRemind() {
           // 消息格式异常时忽略，不影响连接
         }
       })
-      // 候补派发成功：引导去支付（orderId 后端已转字符串，避免精度丢失）
-      connection.subscribe('/user/queue/waitlist-result', (frame) => {
-        try {
-          const data = JSON.parse(frame.body)
-          toast(`候补成功！订单 ${data.orderId} 已生成，请尽快支付`, 'info')
-        } catch (e) {
-          // 同上
-        }
-      })
       for (const listener of listeners) subscribe(connection, listener)
     },
     onWebSocketClose: () => {

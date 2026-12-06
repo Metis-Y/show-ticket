@@ -89,7 +89,7 @@ HTTP 会话采用 `STATELESS`。原 MVC 登录拦截器及旧 UUID access token 
 | POST `/user/code`、`/user/login`、`/user/refresh`、`/user/logout` | 不要求 access token，各接口沿用原有验证码或 refresh token 校验 |
 | GET `/venue/{id}`、`/venue/of/type`、`/venue/of/name`、`/venue/uv/{id}`、`/show/list/{venueId}`、`/show-type/list`、`/review/hot` | 公开浏览 |
 | GET `/user/me`、`/user/permissions` | 登录即可，权限接口返回编码数组 |
-| POST `/ticket-order/grab/{id}`、`/ticket-order/pay/{id}`，以及已有候补接口 | `order:buy` |
+| POST `/ticket-order/grab/{id}`、`/ticket-order/pay/{id}` | `order:buy` |
 | GET `/ticket-order/{id}`、`/ticket-order/of/me` | `order:read` |
 | `/user/info/{id}`、`/user/{id}`、`/user/sign`、`/user/sign/count` 对应原 HTTP 方法 | `account:use` |
 | 已有评论、关注、演出收藏的非公开接口 | `social:use` |
