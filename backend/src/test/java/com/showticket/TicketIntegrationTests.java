@@ -323,6 +323,7 @@ class TicketIntegrationTests extends ContainerIntegrationSupport {
                 amqpAdmin.purgeQueue(DELAY_QUEUE, false);
             }
             jdbc.update("DELETE v FROM ticket_verify v JOIN ticket t ON v.ticket_id = t.id WHERE t.show_id = ?", showId);
+            jdbc.update("DELETE FROM tb_stock_release_outbox WHERE show_id = ?", showId);
             jdbc.update("DELETE FROM ticket WHERE show_id = ?", showId);
             jdbc.update("DELETE FROM tb_ticket_order WHERE show_id = ?", showId);
             jdbc.update("DELETE FROM tb_show_stock WHERE show_id = ?", showId);

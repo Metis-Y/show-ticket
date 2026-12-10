@@ -9,6 +9,7 @@ import com.showticket.mapper.TicketVerifyMapper;
 import com.showticket.mq.TicketMessageProducer;
 import com.showticket.service.IShowStockService;
 import com.showticket.service.ITicketOrderService;
+import com.showticket.service.StockReleaseOutbox;
 import com.showticket.support.ContainerIntegrationSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,7 @@ class TicketFlowTests extends ContainerIntegrationSupport {
     @Autowired private StringRedisTemplate redis;
     @Autowired private IShowStockService stock;
     @Autowired private ITicketOrderService orders;
+    @Autowired private StockReleaseOutbox outbox;
     @Autowired private TicketService tickets;
     @Autowired private TicketVerificationService verification;
     @MockitoSpyBean private TicketMapper ticketMapper;
@@ -59,6 +61,7 @@ class TicketFlowTests extends ContainerIntegrationSupport {
         if (showId != null) {
             List<Long> orderIds = jdbc.queryForList("SELECT id FROM tb_ticket_order WHERE show_id = ?", Long.class, showId);
             jdbc.update("DELETE v FROM ticket_verify v JOIN ticket t ON t.id = v.ticket_id WHERE t.show_id = ?", showId);
+            jdbc.update("DELETE FROM tb_stock_release_outbox WHERE show_id = ?", showId);
             jdbc.update("DELETE FROM ticket WHERE show_id = ?", showId);
             jdbc.update("DELETE FROM tb_ticket_order WHERE show_id = ?", showId);
             jdbc.update("DELETE FROM tb_show_stock WHERE show_id = ?", showId);
@@ -153,12 +156,38 @@ class TicketFlowTests extends ContainerIntegrationSupport {
         assertEquals(10, mysqlStock());
         assertEquals("10", redis.opsForValue().get(GRAB_STOCK_KEY + showId));
         assertFalse(Boolean.TRUE.equals(redis.opsForSet().isMember(TICKET_ORDER_KEY + showId, userId.toString())));
+        assertEquals(1, countOutbox(orderId, true));
         doNothing().when(producer).sendOrderTimeout(anyLong());
         Result repurchase = orders.grabTicket(showId);
         assertTrue(repurchase.getSuccess(), repurchase.getErrorMsg());
         assertNotEquals(Long.toString(orderId), repurchase.getData());
         assertEquals(9, mysqlStock());
         assertEquals("9", redis.opsForValue().get(GRAB_STOCK_KEY + showId));
+    }
+
+    @Test
+    void refundSucceedsWhenRedisReleaseFailsAndOutboxRetries() {
+        long orderId = seed(false);
+        Ticket ticket = payAndGet(orderId);
+        String stockKey = GRAB_STOCK_KEY + showId;
+        redis.opsForSet().add(TICKET_ORDER_KEY + showId, userId.toString());
+        redis.delete(stockKey);
+        redis.opsForList().rightPush(stockKey, "invalid stock type");
+
+        assertTrue(tickets.refund(userId, ticket.getId()).getSuccess());
+        assertEquals(6, statusOf(orderId));
+        assertEquals(10, mysqlStock());
+        assertEquals(1, countOutbox(orderId, false));
+        assertFalse(Boolean.TRUE.equals(redis.hasKey(COMPENSATE_KEY + orderId)));
+
+        redis.delete(stockKey);
+        redis.opsForValue().set(stockKey, "9");
+        jdbc.update("UPDATE tb_stock_release_outbox SET next_attempt_at = CURRENT_TIMESTAMP(3) WHERE order_id = ?", orderId);
+        outbox.retryPending();
+
+        assertEquals(1, countOutbox(orderId, true));
+        assertEquals("10", redis.opsForValue().get(stockKey));
+        assertFalse(Boolean.TRUE.equals(redis.opsForSet().isMember(TICKET_ORDER_KEY + showId, userId.toString())));
     }
 
     @Test
@@ -170,6 +199,7 @@ class TicketFlowTests extends ContainerIntegrationSupport {
         assertEquals(2, statusOf(orderId));
         assertEquals("UNUSED", ticketStatus(ticket.getId()));
         assertEquals("9", redis.opsForValue().get(GRAB_STOCK_KEY + showId));
+        assertEquals(0, countOutbox(orderId, false));
     }
 
     private long seed(boolean open) {
@@ -212,6 +242,12 @@ class TicketFlowTests extends ContainerIntegrationSupport {
 
     private int countTickets() {
         return jdbc.queryForObject("SELECT COUNT(*) FROM ticket WHERE show_id = ?", Integer.class, showId);
+    }
+
+    private int countOutbox(long orderId, boolean completed) {
+        String completion = completed ? "IS NOT NULL" : "IS NULL";
+        return jdbc.queryForObject("SELECT COUNT(*) FROM tb_stock_release_outbox WHERE order_id = ? AND completed_at "
+                + completion, Integer.class, orderId);
     }
 
     private int countVerifications(Long id) {

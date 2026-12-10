@@ -9,6 +9,7 @@ import com.showticket.mapper.ShowMapper;
 import com.showticket.mapper.TicketMapper;
 import com.showticket.mapper.TicketOrderMapper;
 import com.showticket.service.IShowStockService;
+import com.showticket.service.StockReleaseOutbox;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -32,6 +33,7 @@ public class TicketService {
     private final TicketOrderMapper orders;
     private final ShowMapper shows;
     private final IShowStockService stock;
+    private final StockReleaseOutbox stockReleaseOutbox;
     private final ApplicationEventPublisher events;
 
     public record View(String id, String orderId, String showId, String title, String status, String code,
@@ -104,6 +106,7 @@ public class TicketService {
                 .isNotNull("stock").update()) {
             throw new IllegalStateException("数据库库存回补失败");
         }
+        stockReleaseOutbox.enqueue(order.getId(), ticket.getShowId(), userId);
         events.publishEvent(new TicketChanged(ticketId, order.getId(), userId, ticket.getShowId(),
                 TicketChanged.Kind.REFUNDED));
         return Result.ok();

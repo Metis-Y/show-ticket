@@ -43,14 +43,14 @@ public class TicketCompensator {
      * @return true 本次真正执行了回补；false 该订单已回补过，跳过
      */
     public boolean compensate(Long orderId, Long showId, Long userId) {
-        return compensate(orderId, showId, userId, false);
+        return compensate(orderId, showId, userId, "reservation", "");
     }
 
-    public void releaseRefund(Long orderId, Long showId, Long userId) {
-        compensate(orderId, showId, userId, true);
+    public void releaseCommittedOrder(long orderId, long showId, long userId, long deadlineMillis) {
+        compensate(orderId, showId, userId, "committed", String.valueOf(deadlineMillis));
     }
 
-    private boolean compensate(Long orderId, Long showId, Long userId, boolean refund) {
+    private boolean compensate(Long orderId, Long showId, Long userId, String source, String deadline) {
         List<String> keys = Arrays.asList(
                 COMPENSATE_KEY + orderId,
                 GRAB_STOCK_KEY + showId,
@@ -60,12 +60,12 @@ public class TicketCompensator {
                 keys,
                 String.valueOf(userId),
                 String.valueOf(COMPENSATE_MARK_TTL),
-                refund ? "refund" : "reservation");
-        if (result == null && refund) {
+                source, deadline);
+        if (result == null && !"reservation".equals(source)) {
             throw new IllegalStateException("Redis 库存回补未返回结果");
         }
         if (Long.valueOf(2).equals(result)) {
-            log.warn("[补偿] 退票时库存键缺失，已释放购买占位，库存由正常预热路径从 MySQL 加载 showId={}", showId);
+            log.warn("[补偿] 库存键缺失，已释放购买占位，库存由预热路径从 MySQL 加载 showId={}", showId);
             return true;
         }
         boolean done = Long.valueOf(1).equals(result);

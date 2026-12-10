@@ -53,8 +53,6 @@ public abstract class ContainerIntegrationSupport {
 
         static {
             addInitScript("show_ticket.sql");
-            addInitScript("upgrade_rbac.sql");
-            addInitScript("upgrade_ticket.sql");
             Startables.deepStart(Stream.of(MYSQL, REDIS, RABBIT)).join();
         }
 

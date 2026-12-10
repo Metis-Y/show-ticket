@@ -1,8 +1,8 @@
-# ShowTicket RBAC 与操作审计
+# 03 RBAC 与操作审计
 
 ## 数据库与初始化
 
-新增迁移脚本 [upgrade_rbac.sql](../sql/upgrade_rbac.sql)。全新 Docker MySQL 数据卷会先导入基础脚本，再导入 RBAC 脚本。现有数据库在切换应用版本前只执行 RBAC 脚本，基础脚本含有 `DROP TABLE`。RBAC 脚本可重复执行，首次上线时建议确认已选定正确的数据库。
+RBAC 表与种子数据已并入 [show_ticket.sql](../sql/show_ticket.sql)。该脚本是含 `DROP TABLE` 的全量重建脚本，只用于全新库或可丢弃的测试库；已有数据先备份。默认只给种子账号 USER 角色，STAFF / ADMIN 由授权人员按已核实的账号 ID 手工绑定。
 
 | 表 | 数据及约束 |
 | --- | --- |
@@ -115,13 +115,13 @@ Vue 进入静态路由时加载当前权限。未登录用户访问受保护页�
 | 后端集成与订单回归 | **6 项通过**：`RbacDatabaseTests` 2 项、`ShowTicketApplicationTests` 3 项、`TicketOrderFlowTests` 1 项，0 失败 |
 | 完整 Maven 构建 | **通过**。`spring-boot-starter-security:3.5.7` 等依赖已从阿里云镜像解析，Maven 3.9.9 + Java 21 |
 | MySQL / Redis / RabbitMQ 连通 | **均连通**（MySQL 127.0.0.1:3306，Redis 与 RabbitMQ 192.168.100.130） |
-| MySQL 迁移 | `sql/upgrade_rbac.sql` 可重复执行成功：`role` 3 个（USER/STAFF/ADMIN）、`permission` 9 个，权限关系正确（USER 6 项、STAFF 2 项、ADMIN 1 项），510 个旧用户补上 USER 角色 |
+| MySQL 建表与种子 | `sql/show_ticket.sql` 全量建库成功：`role` 3 个（USER/STAFF/ADMIN）、`permission` 9 个，权限关系 USER 6 项、STAFF 2 项、ADMIN 1 项，6 个种子账号绑定 USER |
 | 端到端回归 | 登录 → 异步抢票 → RabbitMQ 消费落库 → 查询本人订单 → 超时关单 → 库存回补均通过。测试订单 `163041577533441` 在 60 秒超时配置下自动关单，库存从 100 扣减后回到 100，本次链路无库存漂移。当前 `app.order.timeout-ms` 已设为 `300000`（5 分钟） |
 | 最小修复 | `UserServiceImpl` 验证码日志 `log.debug` 改回 `log.info`（否则登录无法从日志取码）；`RbacDatabaseTests` 日志总数断言 18→19（测试实际插入 19 条，断言少算 1 条） |
 
-上表为上一阶段的历史实测记录。权限缓存测试模拟键过期后的读取结果。管理员日志分页由 MockMvc 调用接口并访问真实 MySQL 验证。本阶段的同步审计和 STAFF 核销验证见 [核销-技术实现.md](核销-技术实现.md)。
+上表为上一阶段的历史实测记录。权限缓存测试模拟键过期后的读取结果。管理员日志分页由 MockMvc 调用接口并访问真实 MySQL 验证。本阶段的同步审计和 STAFF 核销验证见 [04 电子票核销与退票](04-电子票核销与退票.md)；当前全量 61 项测试的分层与覆盖见 [05 自动化测试与 CI](05-自动化测试与CI.md)。
 
-具备依赖与中间件访问的环境中，先在测试库执行 `sql/upgrade_rbac.sql`，再从 `backend` 执行以下命令。现有预热及订单测试会读写 MySQL 和 Redis，应使用测试数据。
+具备依赖与中间件访问的环境中，先在测试库导入 `sql/show_ticket.sql`（会重建表，仅用于可丢弃的测试库），再从 `backend` 执行以下命令。现有预热及订单测试会读写 MySQL 和 Redis，应使用测试数据。
 
 ```powershell
 mvn -Dtest=PermissionServiceTests,OrderOwnershipTests,OperationLogAspectTests,OperationLogWriterTests,RbacWebTests test

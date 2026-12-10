@@ -5,6 +5,10 @@
 CREATE DATABASE IF NOT EXISTS show_ticket DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 USE show_ticket;
 
+DROP TABLE IF EXISTS ticket_verify;
+DROP TABLE IF EXISTS ticket;
+DROP TABLE IF EXISTS tb_stock_release_outbox;
+DROP TABLE IF EXISTS tb_ticket_waitlist;
 DROP TABLE IF EXISTS tb_follow;
 DROP TABLE IF EXISTS tb_review_comments;
 DROP TABLE IF EXISTS tb_review;
@@ -13,6 +17,11 @@ DROP TABLE IF EXISTS tb_show_stock;
 DROP TABLE IF EXISTS tb_show;
 DROP TABLE IF EXISTS tb_show_type;
 DROP TABLE IF EXISTS tb_venue;
+DROP TABLE IF EXISTS user_role;
+DROP TABLE IF EXISTS role_permission;
+DROP TABLE IF EXISTS operation_log;
+DROP TABLE IF EXISTS `role`;
+DROP TABLE IF EXISTS permission;
 DROP TABLE IF EXISTS tb_user_info;
 DROP TABLE IF EXISTS tb_user;
 
@@ -133,11 +142,57 @@ CREATE TABLE tb_ticket_order (
     UNIQUE KEY uk_user_active_show (user_id, active_show_id)
 ) COMMENT '购票订单';
 
--- 如果库已建过 tb_ticket_order（不想重建），单独执行下面这条迁移：
--- ALTER TABLE tb_ticket_order
---   ADD COLUMN active_show_id BIGINT UNSIGNED
---     GENERATED ALWAYS AS (IF(status IN (1,2,3), show_id, NULL)) STORED,
---   ADD UNIQUE KEY uk_user_active_show (user_id, active_show_id);
+-- ---------------------------
+-- 电子票 / 核销
+-- ---------------------------
+CREATE TABLE ticket (
+    id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    order_id   BIGINT UNSIGNED NOT NULL,
+    user_id    BIGINT UNSIGNED NOT NULL,
+    show_id    BIGINT UNSIGNED NOT NULL,
+    code       CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    status     VARCHAR(10) NOT NULL,
+    created_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_ticket_order (order_id),
+    UNIQUE KEY uk_ticket_code (code),
+    KEY idx_ticket_user (user_id, created_at, id),
+    KEY idx_ticket_show (show_id, status),
+    CONSTRAINT ck_ticket_status CHECK (status IN ('UNUSED', 'USED', 'CANCELLED')),
+    CONSTRAINT fk_ticket_order FOREIGN KEY (order_id) REFERENCES tb_ticket_order (id),
+    CONSTRAINT fk_ticket_user FOREIGN KEY (user_id) REFERENCES tb_user (id),
+    CONSTRAINT fk_ticket_show FOREIGN KEY (show_id) REFERENCES tb_show (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT '电子票';
+
+CREATE TABLE ticket_verify (
+    id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    ticket_id  BIGINT UNSIGNED NOT NULL,
+    request_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    staff_id   BIGINT UNSIGNED NOT NULL,
+    created_at DATETIME(3) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_verify_ticket (ticket_id),
+    UNIQUE KEY uk_verify_request (request_id),
+    KEY idx_verify_time (created_at, id),
+    KEY idx_verify_staff (staff_id, created_at, id),
+    CONSTRAINT fk_verify_ticket FOREIGN KEY (ticket_id) REFERENCES ticket (id),
+    CONSTRAINT fk_verify_staff FOREIGN KEY (staff_id) REFERENCES tb_user (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT '核销记录';
+
+-- ---------------------------
+-- 库存回补 Outbox（超时关单 / 退票共用）
+-- 业务事务内写入任务，提交后同步回补 Redis；失败由定时任务按 next_attempt_at 重试。
+-- ---------------------------
+CREATE TABLE tb_stock_release_outbox (
+    order_id        BIGINT UNSIGNED NOT NULL COMMENT '订单id',
+    show_id         BIGINT UNSIGNED NOT NULL COMMENT '演出id',
+    user_id         BIGINT UNSIGNED NOT NULL COMMENT '用户id',
+    created_at      TIMESTAMP(3)    NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '入队时间，同时作为 24 小时重试上限',
+    next_attempt_at TIMESTAMP(3)    NOT NULL COMMENT '下次重试时间',
+    completed_at    TIMESTAMP(3)             DEFAULT NULL COMMENT '完成时间，NULL 表示待处理',
+    PRIMARY KEY (order_id),
+    KEY idx_stock_release_due (completed_at, next_attempt_at)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT '超时关单/退票的 Redis 库存回补任务';
 
 -- ---------------------------
 -- 剧评 / 评论 / 关注
@@ -182,6 +237,62 @@ CREATE TABLE tb_follow (
     UNIQUE KEY uk_user_follow (user_id, follow_user_id)
 ) COMMENT '关注关系';
 
+-- ---------------------------
+-- RBAC 权限 / 操作审计
+-- ---------------------------
+CREATE TABLE `role` (
+    id   BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    code VARCHAR(32) NOT NULL,
+    name VARCHAR(64) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_role_code (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT '角色';
+
+CREATE TABLE permission (
+    id   BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    code VARCHAR(64) NOT NULL,
+    name VARCHAR(64) NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_permission_code (code)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT '权限';
+
+CREATE TABLE user_role (
+    user_id BIGINT UNSIGNED NOT NULL,
+    role_id BIGINT UNSIGNED NOT NULL,
+    PRIMARY KEY (user_id, role_id),
+    KEY idx_user_role_role (role_id, user_id),
+    CONSTRAINT fk_user_role_user FOREIGN KEY (user_id) REFERENCES tb_user (id) ON DELETE CASCADE,
+    CONSTRAINT fk_user_role_role FOREIGN KEY (role_id) REFERENCES `role` (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT '用户角色';
+
+CREATE TABLE role_permission (
+    role_id       BIGINT UNSIGNED NOT NULL,
+    permission_id BIGINT UNSIGNED NOT NULL,
+    PRIMARY KEY (role_id, permission_id),
+    KEY idx_role_permission_permission (permission_id, role_id),
+    CONSTRAINT fk_role_permission_role FOREIGN KEY (role_id) REFERENCES `role` (id),
+    CONSTRAINT fk_role_permission_permission FOREIGN KEY (permission_id) REFERENCES permission (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT '角色权限';
+
+CREATE TABLE operation_log (
+    id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id     BIGINT UNSIGNED NOT NULL,
+    module      VARCHAR(64) NOT NULL,
+    action      VARCHAR(64) NOT NULL,
+    target_id   BIGINT NULL,
+    success     TINYINT(1) NOT NULL,
+    reason      VARCHAR(160) NULL,
+    duration_ms BIGINT UNSIGNED NOT NULL,
+    path        VARCHAR(255) NULL,
+    method      VARCHAR(16) NULL,
+    create_time DATETIME(3) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_log_time (create_time, id),
+    KEY idx_log_user_time (user_id, create_time, id),
+    KEY idx_log_module_time (module, create_time, id),
+    KEY idx_log_success_time (success, create_time, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT '操作审计';
+
 -- =====================================================
 -- 种子数据
 -- =====================================================
@@ -192,6 +303,31 @@ INSERT INTO tb_user (id, phone, nick_name, icon) VALUES
 (4, '13800000004', '木木', '/imgs/icons/4.jpg'),
 (5, '13800000005', '大鱼', '/imgs/icons/5.jpg'),
 (6, '13800000006', '阿KEN', '/imgs/icons/6.jpg');
+
+-- RBAC 种子：默认只给种子账号 USER 角色，STAFF / ADMIN 由授权人员按账号 ID 手工绑定。
+INSERT INTO `role` (code, name) VALUES
+('USER', '普通用户'), ('STAFF', '验票员'), ('ADMIN', '超级管理员');
+
+INSERT INTO permission (code, name) VALUES
+('order:buy', '购票及支付'),
+('order:read', '查询本人订单'),
+('ticket:read', '查询本人电子票'),
+('account:use', '普通用户账号功能'),
+('social:use', '关注、评论及收藏'),
+('review:upload', '上传评论图片'),
+('ticket:verify', '核销票券'),
+('ticket:verification:read', '查询核销记录'),
+('audit:read', '查询操作审计');
+
+INSERT INTO role_permission (role_id, permission_id)
+SELECT r.id, p.id FROM `role` r JOIN permission p ON
+    (r.code = 'USER' AND p.code IN (
+        'order:buy', 'order:read', 'ticket:read', 'account:use', 'social:use', 'review:upload'))
+    OR (r.code = 'STAFF' AND p.code IN ('ticket:verify', 'ticket:verification:read'))
+    OR (r.code = 'ADMIN' AND p.code = 'audit:read');
+
+INSERT INTO user_role (user_id, role_id)
+SELECT u.id, r.id FROM tb_user u JOIN `role` r ON r.code = 'USER';
 
 INSERT INTO tb_user_info (user_id, city, introduce, fans, followee, gender, credits, level) VALUES
 (1, '上海', '一年看 50 场演出的非职业观众', 4, 0, 0, 1200, 1),

@@ -9,6 +9,7 @@ import com.showticket.mq.TicketMessageProducer;
 import com.showticket.mq.TicketOrderMessage;
 import com.showticket.service.IShowStockService;
 import com.showticket.service.ITicketOrderService;
+import com.showticket.service.StockReleaseOutbox;
 import com.showticket.ticket.TicketService;
 import com.showticket.utils.RedisIdWorker;
 import com.showticket.utils.TicketCompensator;
@@ -66,6 +67,8 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
     private TicketMessageProducer ticketMessageProducer;
     @Resource
     private TicketCompensator ticketCompensator;
+    @Resource
+    private StockReleaseOutbox stockReleaseOutbox;
         @Resource
     private TicketService ticketService;
 
@@ -298,13 +301,15 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
             return true;
         }
 
-        // 回补 DB 库存 + Redis 库存，并释放一人一票占位
-        showStockService.update()
+        boolean stockRestored = showStockService.update()
                 .setSql("stock = stock + 1")
                 .eq("show_id", order.getShowId())
+                .isNotNull("stock")
                 .update();
-        ticketCompensator.compensate(orderId, order.getShowId(), order.getUserId());
-        log.info("[关单] 超时未支付，已取消并回补库存 orderId={}, showId={}", orderId, order.getShowId());
+        if (!stockRestored) {
+            throw new IllegalStateException("超时关单数据库库存回补失败 orderId=" + orderId);
+        }
+        stockReleaseOutbox.enqueue(orderId, order.getShowId(), order.getUserId());
 
         return true;
     }

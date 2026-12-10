@@ -122,8 +122,6 @@
                 <targetPath>showticket-db</targetPath>
                 <includes>
                     <include>show_ticket.sql</include>
-                    <include>upgrade_rbac.sql</include>
-                    <include>upgrade_ticket.sql</include>
                 </includes>
             </testResource>
         </testResources>

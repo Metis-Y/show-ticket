@@ -1,6 +1,5 @@
 package com.showticket.ticket;
 
-import com.showticket.utils.TicketCompensator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -12,21 +11,12 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Component
 @RequiredArgsConstructor
 public class TicketChangeListener {
-    private final TicketCompensator compensator;
     private final SimpMessagingTemplate messaging;
 
     public record Notice(String showId, String ticketId) {}
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void changed(TicketChanged event) {
-        if (event.kind() == TicketChanged.Kind.REFUNDED) {
-            try {
-                compensator.releaseRefund(event.orderId(), event.showId(), event.userId());
-            } catch (RuntimeException e) {
-                log.error("退票已提交，Redis 回补失败，orderId={}，showId={}，userId={}，type={}",
-                        event.orderId(), event.showId(), event.userId(), e.getClass().getSimpleName());
-            }
-        }
         Notice notice = new Notice(event.showId().toString(), event.ticketId().toString());
         try {
             messaging.convertAndSendToUser(event.userId().toString(), "/queue/ticket-status", notice);

@@ -1,211 +1,182 @@
-# ShowTicket · 演出抢票平台
+# ShowTicket · 高并发演出票务平台
 
-一个面向演出票务场景的高并发电商后端：场馆/演出浏览、实名抢票、下单支付、超时自动关单、观演剧评与社交关注。
+面向演出购票场景的全栈票务平台：高并发抢票、退票、电子票核销、RBAC 权限与操作审计，形成完整的票务业务闭环。
 
-核心难点集中在**抢票链路**：用 Redis + Lua 做原子预扣与限购，用 RabbitMQ 做异步下单削峰，用「延迟队列 + 超时队列」做超时关单与库存回补。
+技术栈：Spring Boot 3.5 · MyBatis-Plus · MySQL · Redis · RabbitMQ · Spring Security · JWT · AOP · WebSocket · Vue 3
+
+---
+
+## 核心亮点
+
+### 1. 抢票：Redis + Lua 原子预扣，RabbitMQ 异步削峰
+
+- 抢票接口只执行一次 `grab.lua`，把「开售窗口 + 库存 + 一人一票」三个判断和预扣放在 Redis 内原子完成，正常路径不查数据库（仅库存键未预热时回源一次）；
+- 下单消息投递 RabbitMQ 后立即返回订单号，扣 DB 库存与插订单在消费者事务内完成，`orderId` 查重保证重复投递幂等；
+- 消费失败本地重试 3 次后进死信队列；发送侧开启 publisher confirm + return，nack/路由失败时回补 Redis 预扣；
+- 超时关单用「延迟队列 TTL + 死信路由」实现，条件更新 `status 1→4` 与支付互斥，定时扫表兜底；所有回补统一走 `compensate.lua`（SETNX 幂等 + 原子 INCR/SREM），多路径触发只回补一次；
+- 一人一票有 Redis Set 与 MySQL 生成列唯一索引两道防线。
+
+
+
+### 2. 认证与权限：JWT 双 Token + Spring Security RBAC
+
+- access token 15 分钟、refresh token 7 天，无状态鉴权，刷新与登出走 Redis；
+- `@EnableMethodSecurity` + `@PreAuthorize` 做方法级鉴权，权限集合按用户缓存在 Redis（`auth:permissions:<userId>`，TTL 30 分钟），未命中回源数据库并回填；
+- 订单、票券额外校验数据归属，越权统一返回「不存在」；
+- `@OperationLog` + AOP 环绕通知记录敏感操作，事务提交后才写成功，失败原因只接受白名单，审计写入使用事务，写日志失败不影响业务结果。
+
+细节：[03 RBAC 与操作审计](docs/03-RBAC与操作审计.md)
+
+### 3. 交易一致性：电子票、核销与退票
+
+- 支付成功在同一事务内签发 UUID v4 电子票，出票失败则支付回滚；
+- 核销用 `WHERE id = ? AND status = 'UNUSED'` 条件更新，只有更新成功才写核销记录，同一张票并发只成功一次；
+- `requestId` 唯一索引实现请求重试幂等：重复请求返回原核销时间与 `replayed=true`，换凭证/换场次判冲突；
+- 退票在同一事务内作废票券、订单转已退款、恢复 MySQL 库存并写入 Outbox。提交后同步回补 Redis，失败由定时任务重试，票券变更通过 WebSocket 推送。
+- 票主订阅 `/user/queue/ticket-status`，验票端订阅 `/topic/admission/{showId}`，入场统计实时刷新。
+
+细节：[04 电子票核销与退票](docs/04-电子票核销与退票.md)
+
+### 4. 自动化测试与 CI
+
+- JUnit 5 + Mockito 单元测试、MockMvc Web 测试、Testcontainers 集成测试三层，共 **61 项**；
+- Testcontainers 记录并启动 MySQL 8 / Redis 7 / RabbitMQ中间件，覆盖并发抢票、重复消费、退票回滚、核销并发与幂等、401/403、审计事务结果；
+- 用 `MockitoSpyBean` 注入写入故障，验证出票失败回滚支付、核销写失败回滚票券、库存回补失败回滚退票；
+- GitHub Actions 在 push / PR 时执行 `mvn -B clean test`，当前 **61 项全部通过**。
+
+细节：[05 自动化测试与 CI](docs/05-自动化测试与CI.md)
+
+---
+
+## 其他功能（略）
+
+| 模块    | 实现                                              |
+| ----- | ----------------------------------------------- |
+| 场馆    | 详情缓存（逻辑过期防击穿 + 空值缓存防穿透）、GEO 附近场馆、HyperLogLog UV |
+| 剧评与社交 | 点赞 ZSet、关注流推模式、共同关注 Set 交集、关注/收藏                |
+| 开售提醒  | 收藏演出，开售前 15 分钟经 STOMP over WebSocket 推送         |
+| 登录风控  | 验证码同手机号 60 秒冷却、同 IP 小时配额，Lua 原子执行               |
 
 ---
 
 ## 技术栈
 
-| 层次      | 技术                                                                     |
-| ------- | ---------------------------------------------------------------------- |
-| 语言 / 框架 | Java 21、Spring Boot 3.5.7、Spring MVC                                     |
-| 持久层     | MySQL 8.0、MyBatis-Plus                                                 |
-| 缓存      | Redis 7（String / Hash / Set / ZSet / GEO / BitMap / HyperLogLog / Lua） |
-| 消息队列    | RabbitMQ 3.13（异步下单、TTL 延迟关单、消费重试、死信队列、vhost 隔离）                      |
-| 分布式协调   | Redisson（可重入锁）                                                         |
-| 前端      | Vue 3 + Vite + Vue Router + Axios，nginx 托管并反向代理 `/api`                 |
-| 其他      | Hutool、Lombok、Docker Compose                                           |
-
+| 层次 | 技术 |
+| --- | --- |
+| 后端 | Java 21、Spring Boot 3.5、Spring MVC、Spring Security、Spring AOP |
+| 持久层 | MySQL 8.0、MyBatis-Plus |
+| 缓存 / 消息 | Redis 7（String / Hash / Set / ZSet / GEO / BitMap / HyperLogLog / Lua）、RabbitMQ 3.12（TTL 延迟、死信、confirm/return） |
+| 鉴权 / 实时 | JWT（jjwt）、WebSocket + STOMP |
+| 前端 | Vue 3 + Vite + Vue Router + Axios，nginx 托管并反向代理 |
+| 测试 / 交付 | JUnit 5、Mockito、MockMvc、Testcontainers 1.21.4、GitHub Actions |
 
 ---
 
-## 核心功能
+## 快速开始
 
-- **登录**：手机号验证码 + Redis Token，双拦截器实现无感续期
-- **登录风控**：验证码发送限流（同手机号 60 秒一次、同 IP 每小时 10 次，Lua 原子执行）；连续输错 5 次锁定 15 分钟
-- **场馆**：详情缓存（逻辑过期防击穿 + 空值缓存防穿透）、附近场馆 GEO、详情页 UV 统计
-- **演出**：按场馆查询在售演出与票档库存
-- **抢票**：Lua 原子校验「开售时间 + 库存 + 一人一票」，RabbitMQ 异步落库
-- **限流**：抢票接口 Redis Lua 令牌桶限流，允许突发、限制均速，挡开售瞬间洪峰
-- **订单**：支付、订单详情、我的订单、超时未支付自动取消并回补库存
-- **剧评**：发布剧评、点赞（ZSet 按时间排序）、点赞用户列表
-- **社交**：关注 / 取关、共同关注（Set 交集）、关注流 Feed（推模式 + 滚动分页）
-- **签到**：BitMap 按月存签到状态，位运算统计连续签到天数
+### 环境要求
 
----
+JDK 21、Maven 3.9+、Node 18+、MySQL 8、Redis 7、RabbitMQ 3.12+。跑自动化测试还需要本机 Docker。
 
-## 技术文档
+### 1. 初始化数据库
 
-按技术点拆分的方案文档，包含场景、选型对比（为什么不用 X）、踩坑记录和面试追问：
+全新环境或可丢弃的测试库导入全量脚本（含建库、建表、种子数据、RBAC、电子票和 Outbox 表）：
 
-- [docs/README.md](docs/README.md) — 文档索引
-- [01 核心链路全景](docs/01-核心链路全景.md)
-- [02 压测实战：冷启动与稳态](docs/02-压测实战-冷启动与稳态.md)
-- [03 前端与 nginx 部署](docs/03-前端与nginx部署.md)
-- [04 支付回调查账设计](docs/04-支付回调查账设计.md)
-- [05 本地消息表与事务性 Outbox](docs/05-本地消息表与事务性Outbox.md)
-- [06 候补购票设计](docs/06-候补购票设计.md)
+```bash
+mysql -u root -p --default-character-set=utf8mb4 < sql/show_ticket.sql
+```
 
----
+脚本含 `DROP TABLE`，会重建 `show_ticket` 库中的表；已有数据请先备份，不要直接在生产库执行。
 
-## 怎么运行
+### 2. 准备中间件
 
-### 中间件清单（本机实际部署）
+连接地址、账号密码在 `backend/src/main/resources/application.yaml` 的 `spring.datasource`、`spring.data.redis`、`spring.rabbitmq` 三段里按本地环境填写。
 
-| 组件       | 地址                   | 账号            | 说明                                                              |
-| -------- | -------------------- | ------------- | --------------------------------------------------------------- |
-| MySQL    | 127.0.0.1:3306       | root / 123456 | 库名 `show_ticket`，已导入 `sql/show_ticket.sql`                      |
-| Redis    | 192.168.100.130:6379 | 密码 123        | 虚拟机                                                             |
-| RabbitMQ | 192.168.100.130:5672 | admin / 123   | 虚拟机 Docker，vhost `show-ticket`，管理台 http://192.168.100.130:15672 |
+RabbitMQ 需要先建 vhost 并授权（交换机、队列由应用启动时自动声明）：
 
-换环境时改 `src/main/resources/application.yaml` 里对应的三段配置即可。
+```bash
+rabbitmqctl add_vhost show-ticket
+rabbitmqctl set_permissions -p show-ticket <用户名> ".*" ".*" ".*"
+```
 
-### 启动步骤
+也可以用仓库根目录的 `docker-compose.yml` 一键起 MySQL / Redis / RabbitMQ（地址与账号需和配置文件对齐）。
 
-1. **数据库**：首次运行先导入 `sql/show_ticket.sql`（含建库、建表、种子数据：6 用户 / 5 分类 / 12 场馆 / 10 演出 / 6 条剧评）。
-2. **RabbitMQ**：确认 vhost 已创建并给账号授权：
-   ```bash
-   rabbitmqctl add_vhost show-ticket
-   rabbitmqctl set_permissions -p show-ticket admin ".*" ".*" ".*"
-   ```
-   交换机和队列**不用手动建**，应用启动时自动声明。
-3. **启动后端**：IDEA 里打开 `backend/` 目录，跑 `ShowTicketApplication`；或命令行：
-   ```bash
-   cd backend && mvn spring-boot:run
-   ```
-4. 启动成功标志（控制台）：
-   ```
-   [预热] 场馆 GEO 写入完成，共 5 个分类
-   [预热] 完成：场馆 12 个，票档 10 个
-   ```
+### 3. 启动后端
 
-### 启动前端
+```bash
+cd backend
+mvn spring-boot:run
+```
 
-方式一：开发模式（改动即时热更新，Vite 自带 /api 代理）
+端口 8081。启动成功会打印预热日志：
+
+```
+[预热] 场馆 GEO 写入完成，共 5 个分类
+[预热] 完成：场馆 12 个，票档 10 个
+```
+
+多实例部署或希望重启后 access token 不失效时，设置环境变量 `SHOW_TICKET_JWT_SECRET`（至少 32 字节）。
+有idea用idea
+### 4. 启动前端
+
+开发模式（Vite 已配 `/api` 与 `/ws` 代理）：
 
 ```bash
 cd frontend
-npm install          # 首次
-npm run dev          # http://localhost:5173
+npm install
+npm run dev        # http://localhost:5173
 ```
 
-方式二：nginx 托管（更接近部署形态，模拟生产）
+nginx 方式（更接近部署形态）：
 
 ```bash
 cd frontend
 npm install && npm run build
-# 双击 frontend/nginx/start.bat 启动（用桌面的 nginx，8080 端口）
-# 停止：双击 frontend/nginx/stop.bat
+# 双击 frontend/nginx/start.bat，访问 http://localhost:8080
 ```
 
-nginx 配置在 `frontend/nginx/conf/nginx.conf`：`/` 指向 `dist` 并支持 history 路由回退，`/api/` 反代到 `http://127.0.0.1:8081/`，前后端同源，无跨域。
+nginx 配置在 `frontend/nginx/conf/nginx.conf`：静态托管 `dist`、history 路由回退、`/api` 与 `/ws` 反代到 8081，前后端同源。
 
-### 常用配置
+### 5. 跑测试
 
-| 配置 | 默认值 | 说明 |
-| --- | --- | --- |
-| `app.order.timeout-ms` | 60000 | 订单超时时间 = 延迟队列 TTL。**改了要先删 `ticket.delay.queue` 再重启**（队列级 TTL 对已存在队列不生效） |
-| `app.warmup.enabled` | true | 启动预热开关 |
-
----
-
-
-### 场景一：抢票全链路（核心）
-
-1. `POST /user/code?phone=13800000001` 发验证码 → **验证码在控制台日志里**（`发送验证码成功xxxxxx`）
-2. `POST /user/login` body：`{"phone":"13800000001","code":"xxxxxx"}` → 拿到 token
-3. `POST /ticket-order/grab/1` 抢演出 1 → 立刻返回订单号（此刻订单还没落库，消息在 MQ 里）
-4. 等 2~3 秒 `GET /ticket-order/{订单号}` → `status: 1` 未支付，说明消费者已落库
-5. 再抢一次 `POST /ticket-order/grab/1` → 「每人限购一张，请勿重复下单」
-6. **分支 A（支付）**：`POST /ticket-order/pay/{订单号}` → `status: 2`
-   **分支 B（超时关单）**：什么都不做，等 1 分钟 → 订单自动变 `status: 4`，MySQL/Redis 库存 +1，限购占位释放，可以再抢一次
-7. 全程可开两个窗口盯日志：控制台看 `[MQ] 收到抢票消息` / `[关单] 超时未支付`，RabbitMQ 管理台看 `ticket.grab.queue` / `ticket.delay.queue` 的消息流转
-
-其他可以试的边界：`POST /ticket-order/grab/9` → 「还未开票」（种子数据里第 9 场 3 天后开票）。
-
-### 场景二：场馆与缓存
-
-- `GET /venue/1` 场馆详情（走逻辑过期缓存）
-- `GET /venue/of/type?typeId=1&current=1&x=121.49&y=31.19` 附近场馆，按距离排序（返回 439 米的梅赛德斯-奔驰文化中心）
-- `GET /venue/uv/1` 连刷几次，UV 只在换访问者时增长（HyperLogLog 去重）
-
-
----
-
-### 为什么这么设计
-
-**1. 抢票接口不碰数据库**
-
-请求链路只有一次 Lua 脚本执行，把「开售时间、库存、一人一票」三个判断和扣减放在 Redis 内原子完成，避免并发下的超卖与重复下单。开售窗口以 hash 存 epoch 秒，也在脚本里判断，不需要额外查询。
-
-**2. 异步落库削峰**
-
-抢票成功后只发一条 MQ 消息，接口立即返回订单号。数据库写入、行锁竞争全部挪到消费者侧，接口 QPS 由「数据库能承受多少」变成「Redis 能承受多少」。
-
-**3. 消费幂等**
-
-订单号由 Redis 全局唯一 ID（时间戳 + 自增序列）在入口生成并随消息携带。消费者先按订单号查一次，已存在直接返回；扣库存与插入订单在同一个事务里，任一失败都不留脏数据。RabbitMQ 是 at-least-once，重复投递是常态，幂等必须落在业务侧。
-
-**4. 消费重试与死信**
-
-`spring.rabbitmq.listener.simple.retry` 开启本地重试（3 次、指数退避），重试耗尽后 `default-requeue-rejected=false` 让消息进入死信交换机 `ticket.dlx`，最终落到 `ticket.dead.queue`，避免「失败消息无限重回队列打满 CPU」。死信由 `DeadLetterConsumer` 兜底：抢票消息死信回补 Redis 预扣（避免「扣了票没订单」），关单消息死信交给扫表兜底，死信不回投原队列。
-
-**5. 超时关单：延迟队列 + 超时队列（不是死信队列）**
-
-RabbitMQ 原生不支持任意时长的延迟消息（需要额外插件），这里用经典方案：
-
-1. 下单时把消息投到 `ticket.delay.queue`，这个队列**没有消费者**，只设置了 `x-message-ttl = app.order.timeout-ms`；
-2. 消息在队列里存活到期后，按 `x-dead-letter-exchange / routing-key` 转投到 `ticket.timeout.queue`（术语上这一步叫 dead-lettering，但**不是**进死信队列 `ticket.dead.queue`）；
-3. 消费者收到后检查订单：已支付什么都不做；未支付则 `status = 1` 条件更新为已取消，**只有更新成功的那次才回补库存**，重复消费或与支付并发都不会多加票。
-
-回补同时作用于三处：MySQL 库存 +1、Redis 库存 +1、移除该用户的限购占位，用户可重新抢票。若延迟消息丢失，由 `task/OrderTimeoutSweeper` 定时扫表兜底：扫未支付且过期的订单复用同一条件更新关单，与延迟消息并发也不会重复回补。
-
-**6. 失败补偿**
-
-如果 Redis 预扣成功但消息没进 MQ，立即回补 Redis 库存与限购标记，避免「扣了票却没有订单」。这条补偿有两条触发路径：
-- **同步异常**：broker 明确不可用时 `convertAndSend` 抛异常，接口捕获后回补并返回「系统繁忙」；
-- **异步确认失败**：抢票下单消息开启 `publisher confirm + return`（`publisher-confirm-type: correlated`、`mandatory: true`），broker 未确认（nack）或路由失败退回时，由 `TicketMessageProducer` 的回调回补。
-
-落库时若 DB 库存不足（说明 Redis 与 DB 不一致），回补 Redis 并记录告警，消息正常 ack，不做无意义重试。
-
----
-
-## 缓存与 Redis 数据结构
-
-> 所有 key 统一加前缀 `show-ticket:`（见 `RedisConstants.KEY_PREFIX`），多项目共用同一个 Redis 实例时互不影响；Lua 脚本的前缀由 Java 侧传入，保证读写一致。
-
-| 场景 | 方案 |
-| --- | --- |
-| 场馆详情 | 逻辑过期 + 互斥重建（防击穿），空值缓存（防穿透） |
-| 附近场馆 | GEO，按分类建 key，`search` 按距离排序后内存分页 |
-| 抢票库存 / 开售时间 / 限购 | String + Hash + Set，Lua 原子操作 |
-| 剧评点赞 | ZSet，score 为点赞时间戳，支持「点赞用户按时间排序」 |
-| 关注流 | 推模式：发布剧评时写入所有粉丝的 ZSet，`reverseRangeByScore` 滚动分页 |
-| 共同关注 | Set 交集 `SINTER` |
-| 签到 | BitMap：`SETBIT` 标记、`BITFIELD` 取本月状态、位运算算连续天数 |
-| 场馆 UV | HyperLogLog：固定约 12KB 估算去重人数 |
-
----
-
-## RabbitMQ 拓扑
-
-```
-ticket.exchange (direct)
-  ├─ ticket.grab    -> ticket.grab.queue      抢票下单（消费）
-  ├─ ticket.delay   -> ticket.delay.queue     延迟队列（无消费者，等 TTL）
-  └─ ticket.timeout -> ticket.timeout.queue   TTL 到期后转投过来（消费）
-
-ticket.dlx (direct)
-  └─ ticket.dead    -> ticket.dead.queue      重试耗尽后的死信
+```bash
+cd backend
+mvn test
 ```
 
-> ⚠️ 两处「死信」别混：
-> - `ticket.delay.queue` 消息 TTL 到期 → 成为该队列的「死信」→ 按它的 DLX 路由到 `ticket.timeout.queue`（借死信机制做延迟，**有消费者接**）；
-> - `ticket.grab.queue` / `ticket.timeout.queue` 消费重试耗尽 → 经 `ticket.dlx` 落到 `ticket.dead.queue`（失败隔离，**无消费者**）。
+需要 Docker 可用，Testcontainers 会自动启动 MySQL、Redis、RabbitMQ 并执行 `sql/` 下的初始化脚本。
 
-多项目共用同一个 RabbitMQ 时，通过 vhost（本项目用 `show-ticket`）隔离交换机和队列。
+### 6. 压测
+
+压测 token 由 `prepare_tokens.py` 用固定密钥签发，启动后端时设置同值的 `SHOW_TICKET_JWT_SECRET`，否则请求全部 401。
+
+```bash
+python loadtest/prepare_tokens.py --count 1500 --start-id 200001
+python loadtest/reset_round.py --purge-mq --show 9100 --stock 3000
+jmeter -n -t loadtest/benchmark.jmx -Jthreads=100 -Jloops=15 -Jramp=1 -Jshow=9100 \
+  -l loadtest/results/reuse_100x15.jtl -e -o loadtest/results/reuse_100x15-report
+```
+
+完整口径、结果与注意事项见 [02 压测实战](docs/02-压测实战-冷启动与峰值.md) 和 [loadtest/README.md](loadtest/README.md)。
+
+---
+
+## 关键接口
+
+| 方法 | 路径 | 说明 | 权限 |
+| --- | --- | --- | --- |
+| POST | `/user/code?phone=` | 发送验证码（打印在后端日志） | 公开 |
+| POST | `/user/login` | 登录，返回 access / refresh token | 公开 |
+| POST | `/user/refresh` | refresh token 换新 access token | 公开 |
+| POST | `/ticket-order/grab/{showId}` | 抢票，立即返回订单号 | `order:buy` |
+| POST | `/ticket-order/pay/{orderId}` | 支付并出票 | `order:buy` |
+| GET | `/ticket-order/{orderId}` | 订单详情（落库前返回「处理中」） | `order:read` |
+| GET | `/ticket-order/of/me` | 我的订单 | `order:read` |
+| GET | `/tickets` | 我的电子票 | `ticket:read` |
+| POST | `/tickets/{id}/refund` | 退票 | `ticket:read` + `order:buy` |
+| POST | `/staff/ticket-verifications` | 核销（`showId` + `code` + `requestId`） | `ticket:verify` |
+| GET | `/staff/shows/{id}/admission` | 入场统计 | `ticket:verification:read` |
+| GET | `/admin/operation-logs` | 操作审计日志 | `audit:read` |
 
 ---
 
@@ -213,71 +184,40 @@ ticket.dlx (direct)
 
 ```
 show-ticket
-├── backend/                        # 后端（IDEA 只打开这个目录）
-│   ├── src/main/java/com/showticket
-│   │   ├── config/                 # MVC、MyBatis、Redisson、启动预热
-│   │   ├── controller/             # 接口层
-│   │   ├── mq/                     # RabbitMQ 拓扑、消息体、生产者、消费者
-│   │   ├── service/impl/           # 业务实现
-│   │   ├── entity/ mapper/ dto/    # 数据模型
-│   │   └── utils/                  # 缓存工具、全局 ID、拦截器
-│   └── pom.xml
-├── frontend/                       # 前端（Vue3 + Vite）
-│   ├── src/views/                  # 登录、首页、场馆详情、我的订单
-│   ├── nginx/                      # 本地 nginx 配置与启动脚本（8080 端口）
-│   └── vite.config.js              # 开发模式 /api 代理
-├── sql/show_ticket.sql             # 建表 + 种子数据
-├── docs/                           # 技术方案文档
-├── docker-compose.yml              # MySQL / Redis / RabbitMQ（备用一键环境）
-└── README.md
+├── backend/                  # Spring Boot 后端
+│   ├── src/main/java/com/showticket/
+│   │   ├── controller/       # 接口层
+│   │   ├── service/impl/     # 业务实现
+│   │   ├── mq/               # RabbitMQ 拓扑、生产者、消费者
+│   │   ├── ticket/           # 电子票、核销、事务事件
+│   │   ├── audit/            # AOP 审计
+│   │   └── config/ utils/    # 安全、缓存、JWT、限流
+│   ├── src/main/resources/   # application.yaml、Lua 脚本
+│   └── src/test/java/        # 61 项自动化测试
+├── frontend/                 # Vue 3 + Vite + nginx
+├── sql/                      # 基础脚本与迁移脚本
+├── docs/                     # 技术文档
+├── loadtest/                 # JMeter 计划与压测脚本
+└── docker-compose.yml        # 本地中间件环境
 ```
 
 ---
 
-## 接口一览
+## 已知不足 / 后续
 
-| 方法 | 路径 | 说明 | 是否登录 |
-| --- | --- | --- | --- |
-| POST | `/user/code?phone=` | 发送验证码（日志里打印） | 否 |
-| POST | `/user/login` | 登录，返回 token | 否 |
-| GET | `/venue/{id}` | 场馆详情（走缓存） | 否 |
-| GET | `/venue/of/type?typeId=&current=&x=&y=` | 按分类分页，带坐标走 GEO | 否 |
-| GET | `/venue/uv/{id}` | 记录访问并返回 UV | 否 |
-| GET | `/show-type/list` | 演出分类 | 否 |
-| GET | `/show/list/{venueId}` | 场馆在售演出 | 否 |
-| POST | `/ticket-order/grab/{showId}` | 抢票，返回订单号 | 是 |
-| GET | `/ticket-order/{id}` | 订单详情 | 是 |
-| GET | `/ticket-order/of/me` | 我的订单 | 是 |
-| POST | `/ticket-order/pay/{id}` | 支付 | 是 |
-| GET | `/review/hot?current=1` | 热门剧评 | 否 |
-| POST | `/review` | 发布剧评（推送粉丝） | 是 |
-| PUT | `/review/like/{id}` | 点赞 / 取消点赞 | 是 |
-| GET | `/review/likes/{id}` | 点赞用户列表 | 是 |
-| GET | `/review/of/follow` | 关注流（滚动分页） | 是 |
-| PUT | `/follow/{id}/{isFollow}` | 关注 / 取关 | 是 |
-| GET | `/follow/common/{id}` | 共同关注 | 是 |
-| POST | `/user/sign` | 签到 | 是 |
-| GET | `/user/sign/count` | 连续签到天数 | 是 |
+- 抢票采用 Redis 预扣与 MQ 异步落库。超时关单和退票通过同一张 Outbox 表记录回补任务，提交后同步回补 Redis，失败由定时任务重试。流程见 [06](docs/06-本地消息表与事务性Outbox.md)。
+- Redis 与 MySQL 的库存回补是两步操作，进程崩在中间会短暂不一致；
+- 未接 Actuator / Micrometer，缺少指标、链路追踪和告警；
+- 前端覆盖登录、场馆、抢票、订单、票券与核验主流程，未做响应式适配；
 
 ---
 
-## 压测（冷启动 vs 稳态）
+## 文档
 
-压测方法与归因见 [02 压测实战：冷启动与稳态](docs/02-压测实战-冷启动与稳态.md)；压测计划（JMX）、token 造数与轮间复位脚本见 [loadtest/README.md](loadtest/README.md)。结论速记：
-
-- 500 用户抢 50 张票：订单数精确等于库存，零超卖、零重复，60 秒未支付自动关单回补；
-- **稳态**（预热后）：avg 4~5ms、P99 10~24ms、零系统错误；
-- **冷启动首轮**（重启后端后的首批流量）：avg ~111ms、P99 ~462ms——首轮必须作为预热轮丢弃；
-- **异步 vs 同步落库对照**：吞吐不变（都约 490/s，被 ramp 限制），avg 4~5ms → 10~15ms，**P99 10~24ms → 94~125ms**——异步化的收益集中在长尾；
-
-异步 vs 同步落库的对照已实测（结果见上），完整方法与 `app.grab.mode` 开关见 [02 压测实战](docs/02-压测实战-冷启动与稳态.md)。
-
----
-
-## 已知不足 / 可继续优化
-
-- 延迟关单依赖队列 TTL，改超时时间需要重建延迟队列；且长 TTL 场景下延迟触发依赖队头消息过期，不适合差异化延迟；
-- 发送端已开 publisher confirm / return（抢票消息防发送丢失），超时关单也有扫表兜底（延迟消息丢了仍能兜底关单）；本地消息表 / 事务性 outbox 仍未做；
-- Redis 与 DB 库存回补是两步操作，进程崩溃时可能不一致；
-- 前端为演示级实现：只覆盖登录/场馆/抢票/订单主流程，未做权限分级、图片上传和响应式适配；
-- 未接入 ES，搜索仍是 `LIKE`；
+- [docs/README.md](docs/README.md) — 文档索引
+- [01 核心链路：抢票与异步下单](docs/01-核心链路-抢票与异步下单.md)
+- [02 压测实战：冷启动、峰值与防超卖](docs/02-压测实战-冷启动与峰值.md)
+- [03 RBAC 与操作审计](docs/03-RBAC与操作审计.md)
+- [04 电子票核销与退票](docs/04-电子票核销与退票.md)
+- [05 自动化测试与 CI](docs/05-自动化测试与CI.md)
+- [06 本地消息表与事务性 Outbox](docs/06-本地消息表与事务性Outbox.md)
