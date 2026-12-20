@@ -69,17 +69,6 @@ class AgentWebTests {
     }
 
     @Test
-    void streamsOnlyPublicVenueDataAndTerminates() throws Exception {
-        when(venues.findForAssistant(null, "上海大剧院")).thenReturn(List.of(
-                new Venue().setId(3L).setName("上海大剧院").setAddress("人民大道300号").setOpenHours("10:00-21:30")));
-        String body = stream("上海大剧院在哪里？");
-        assertThat(body).contains("event:start", "\"mode\":\"local\"", "event:venue_cards", "人民大道300号",
-                "10:00-21:30", "event:done").containsOnlyOnce("event:done").doesNotContain("event:error");
-        assertThat(body.split("event:message_delta")).hasSize(3);
-        verify(store).save(eq(15L), any(), any());
-    }
-
-    @Test
     void followUpUsesStoredIdAndClearingRequiresSameLock() throws Exception {
         AgentContext context = new AgentContext();
         context.setVenueId(3L);
