@@ -147,6 +147,23 @@ class RbacWebTests {
     }
 
     @Test
+    void anonymousUsersMaySearchAndEstimateButCannotPreviewTickets() throws Exception {
+        when(shows.search(any())).thenReturn(Result.ok(List.of()));
+        when(shows.refundPolicy(3L)).thenReturn(Result.ok());
+        when(shows.estimate(eq(3L), any())).thenReturn(Result.ok());
+        mvc.perform(get("/show/search").param("saleState", "ON_SALE").param("withinRefundWindow", "true")
+                .param("start", "2026-12-19T00:00:00").param("sort", "PRICE_ASC"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+        mvc.perform(get("/show/search").param("saleState", "BAD_STATE"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(false));
+        mvc.perform(get("/show/3/refund-policy")).andExpect(status().isOk());
+        mvc.perform(get("/show/3/refund-estimate").param("at", "2026-12-20T19:59"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+        mvc.perform(get("/tickets/3/refund-preview")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/tickets/3/refund")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void adminCanListAndReadAuditLogsWithFixedPageSize() throws Exception {
         OperationLogEntry entry = new OperationLogEntry();
         entry.setId(9000000000000000123L);

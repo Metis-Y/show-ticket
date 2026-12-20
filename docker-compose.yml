@@ -15,7 +15,8 @@ services:
       - "3306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
-      - ./sql:/docker-entrypoint-initdb.d:ro
+      # 仅初始化新库，旧演示库的一次性升级脚本不能自动执行。
+      - ./sql/show_ticket.sql:/docker-entrypoint-initdb.d/show_ticket.sql:ro
 
   redis:
     image: redis:7-alpine

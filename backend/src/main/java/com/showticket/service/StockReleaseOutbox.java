@@ -1,9 +1,9 @@
 package com.showticket.service;
 
+import com.showticket.mapper.StockReleaseTaskMapper;
 import com.showticket.utils.TicketCompensator;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -18,14 +18,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 @Slf4j
 public class StockReleaseOutbox {
-    private final JdbcTemplate jdbc;
+    private final StockReleaseTaskMapper tasks;
     private final ApplicationEventPublisher events;
     private final TicketCompensator compensator;
     private final TransactionTemplate releaseTransaction;
 
-    public StockReleaseOutbox(JdbcTemplate jdbc, ApplicationEventPublisher events,
+    public StockReleaseOutbox(StockReleaseTaskMapper tasks, ApplicationEventPublisher events,
                               TicketCompensator compensator, PlatformTransactionManager transactionManager) {
-        this.jdbc = jdbc;
+        this.tasks = tasks;
         this.events = events;
         this.compensator = compensator;
         releaseTransaction = new TransactionTemplate(transactionManager);
@@ -34,14 +34,11 @@ public class StockReleaseOutbox {
 
     record StockReleaseRequested(long orderId) {}
 
-    private record PendingStock(long showId, long userId, long deadlineMillis) {}
-
     @Transactional(propagation = Propagation.MANDATORY)
     public void enqueue(long orderId, long showId, long userId) {
-        jdbc.update("""
-                INSERT INTO tb_stock_release_outbox (order_id, show_id, user_id, next_attempt_at)
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP(3) + INTERVAL 30 SECOND)
-                """, orderId, showId, userId);
+        if (tasks.insertPending(orderId, showId, userId) != 1) {
+            throw new IllegalStateException("库存回补任务写入失败 orderId=" + orderId);
+        }
         events.publishEvent(new StockReleaseRequested(orderId));
     }
 
@@ -52,21 +49,9 @@ public class StockReleaseOutbox {
 
     @Scheduled(fixedDelayString = "${app.order.outbox-poll-ms:5000}")
     public void retryPending() {
-        var due = jdbc.queryForList("""
-                SELECT order_id FROM tb_stock_release_outbox
-                WHERE completed_at IS NULL AND next_attempt_at <= CURRENT_TIMESTAMP(3)
-                  AND created_at > CURRENT_TIMESTAMP(3) - INTERVAL 1 DAY
-                ORDER BY next_attempt_at, order_id LIMIT 100
-                """, Long.class);
-        for (Long orderId : due) {
-            // 推进下一次尝试时间，多个实例同时扫描也只会有一个获得本轮处理资格。
-            int claimed = jdbc.update("""
-                    UPDATE tb_stock_release_outbox
-                    SET next_attempt_at = CURRENT_TIMESTAMP(3) + INTERVAL 30 SECOND
-                    WHERE order_id = ? AND completed_at IS NULL AND next_attempt_at <= CURRENT_TIMESTAMP(3)
-                      AND created_at > CURRENT_TIMESTAMP(3) - INTERVAL 1 DAY
-                    """, orderId);
-            if (claimed == 1) {
+        for (Long orderId : tasks.findDueOrderIds()) {
+            // 只有成功推迟下一次执行时间的实例才能处理本轮重试。
+            if (tasks.claimForRetry(orderId) == 1) {
                 tryRelease(orderId);
             }
         }
@@ -76,22 +61,12 @@ public class StockReleaseOutbox {
         try {
             // 提交后的监听器仍可能绑定已完成的事务资源，另开事务以持久化完成状态。
             releaseTransaction.executeWithoutResult(status -> {
-                var pending = jdbc.query("""
-                        SELECT show_id, user_id, CAST(UNIX_TIMESTAMP(created_at + INTERVAL 1 DAY) * 1000 AS UNSIGNED) AS deadline
-                        FROM tb_stock_release_outbox
-                        WHERE order_id = ? AND completed_at IS NULL
-                          AND created_at > CURRENT_TIMESTAMP(3) - INTERVAL 1 DAY
-                        """, (rs, rowNum) -> new PendingStock(rs.getLong("show_id"), rs.getLong("user_id"),
-                        rs.getLong("deadline")), orderId);
-                if (pending.isEmpty()) {
+                var stock = tasks.findPending(orderId);
+                if (stock == null) {
                     return;
                 }
-                var stock = pending.getFirst();
                 compensator.releaseCommittedOrder(orderId, stock.showId(), stock.userId(), stock.deadlineMillis());
-                jdbc.update("""
-                        UPDATE tb_stock_release_outbox SET completed_at = CURRENT_TIMESTAMP(3)
-                        WHERE order_id = ? AND completed_at IS NULL
-                        """, orderId);
+                tasks.markCompleted(orderId);
             });
         } catch (RuntimeException ex) {
             log.warn("订单库存回补未完成，等待 Outbox 重试 orderId={}", orderId, ex);

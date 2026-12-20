@@ -112,7 +112,7 @@ public class TicketVerificationService {
             return Result.fail(CANCELLED);
         }
         TicketWindow window = TicketWindow.from(shows.selectById(showId));
-        LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.MILLIS);
+        LocalDateTime now = LocalDateTime.now(com.showticket.config.BusinessTime.BEIJING).truncatedTo(ChronoUnit.MILLIS);
         if (!window.configured()) {
             return Result.fail(NO_SCHEDULE);
         }

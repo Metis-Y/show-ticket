@@ -1,0 +1,31 @@
+# Copy to backend/config/application-local.yaml. Never commit real credentials.
+# Example URL format: https://your-provider.example/v1 (without /chat/completions).
+# Leave all three empty for local venue lookup without sending data to a model.
+showticket:
+  ai:
+    base-url: ""
+    model: ""
+    api-key: ""
+  # BGE-M3 使用独立的硅基流动密钥。也可以直接替换下面引号中的占位符。
+  rag:
+    # 默认地址和模型如下，换服务商时取消注释并修改。
+    # base-url: "https://api.siliconflow.cn/v1"
+    # model: "BAAI/bge-m3"
+    api-key: "${EMBEDDING_API_KEY:${SILICONFLOW_API_KEY:}}"
+
+  # 评测用模型。base-url 填到 /v1，无需拼接 /chat/completions 或 /rerank。
+  judge:
+    base-url: "${JUDGE_BASE_URL:}"
+    model: "${JUDGE_MODEL:}"
+    api-key: "${JUDGE_API_KEY:}"
+
+  rerank:
+    base-url: "${RERANK_BASE_URL:https://api.siliconflow.cn/v1}"
+    model: "${RERANK_MODEL:BAAI/bge-reranker-v2-m3}"
+    api-key: "${RERANK_API_KEY:}"
+
+  langfuse:
+    enabled: false
+    base-url: "https://cloud.langfuse.com"
+    project-id: ""
+    secret-key: ""

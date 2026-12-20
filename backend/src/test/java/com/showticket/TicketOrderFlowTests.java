@@ -21,6 +21,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import jakarta.annotation.Resource;
 import java.time.LocalDateTime;
+
+import static com.showticket.config.BusinessTime.BEIJING;
 import java.util.List;
 
 import static com.showticket.utils.RedisConstants.COMPENSATE_KEY;
@@ -67,12 +69,14 @@ class TicketOrderFlowTests extends ContainerIntegrationSupport {
     void createShowWithReservation() {
         Long venue = jdbc.queryForObject("SELECT MIN(id) FROM tb_venue", Long.class);
         userId = jdbc.queryForObject("SELECT MIN(id) FROM tb_user", Long.class);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(BEIJING);
         showId = new TransactionTemplate(transactionManager).execute(status -> {
-            jdbc.update("INSERT INTO tb_show (venue_id, title) VALUES (?, ?)", venue, "关单回归测试");
+            jdbc.update("INSERT INTO tb_show (venue_id, title, start_time, finish_time) VALUES (?, ?, ?, ?)",
+                    venue, "关单回归测试", now.plusHours(4), now.plusHours(6));
             Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
             jdbc.update("INSERT INTO tb_show_stock (show_id, stock, begin_time, end_time) VALUES (?, ?, ?, ?)",
                     id, STOCK_BEFORE, now.minusHours(1), now.plusHours(1));
+            jdbc.update("INSERT INTO refund_policy(show_id, refund_enabled) VALUES (?,0)", id);
             return id;
         });
         orderId = orderIds.nextId("order");

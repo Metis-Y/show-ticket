@@ -69,7 +69,8 @@ button { font-family: var(--sans); }
 .brand b { display: block; font-family: var(--serif); font-size: var(--fs-md); letter-spacing: .06em; }
 .brand span { display: block; font-size: 12px; color: #A8B5AC; }
 
-.menu { display: flex; align-items: center; gap: 18px; }
+.menu { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; }
+.brand { flex-shrink: 0; }
 .menu a,
 .menu .menu-btn {
   font-size: var(--fs-sm);

@@ -37,7 +37,7 @@ public class RedisConstants {
 
     /** 抢票库存，value 为剩余票数 */
     public static final String GRAB_STOCK_KEY = KEY_PREFIX + "ticket:stock:";
-    /** 开售窗口，hash：begin / end（epoch 秒） */
+    /** 开售窗口，hash：begin / end / start（epoch 秒） */
     public static final String SHOW_WINDOW_KEY = KEY_PREFIX + "ticket:window:";
     /** 已抢到票的用户集合，用于一人一票 */
     public static final String TICKET_ORDER_KEY = KEY_PREFIX + "ticket:order:";
@@ -61,13 +61,6 @@ public class RedisConstants {
     /** 关注关系集合 */
     public static final String FOLLOW_KEY = KEY_PREFIX + "follows:";
 
-    /** 收藏关系：某场演出的收藏者集合（Set：userId） */
-    public static final String SHOW_COLLECT_KEY = KEY_PREFIX + "show:collect:";
     /** 收藏关系：某用户收藏的演出集合（Set：showId） */
     public static final String USER_COLLECT_KEY = KEY_PREFIX + "user:collect:";
-    /** 开售提醒去重标记（SET NX，同一场只提醒一次） */
-    public static final String SHOW_REMIND_KEY = KEY_PREFIX + "show:remind:";
-    /** 提醒去重标记 TTL（秒）：1 天 */
-    public static final Long SHOW_REMIND_TTL = 86400L;
-
-    }
+}

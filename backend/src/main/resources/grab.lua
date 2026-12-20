@@ -19,10 +19,14 @@ end
 -- 1. 开售时间校验
 local beginTs = tonumber(redis.call('hget', windowKey, 'begin') or '0')
 local endTs = tonumber(redis.call('hget', windowKey, 'end') or '0')
-if (beginTs > 0 and now < beginTs) then
+local startTs = tonumber(redis.call('hget', windowKey, 'start') or '0')
+if (beginTs <= 0 or endTs <= beginTs or startTs <= beginTs) then
+    return 5
+end
+if (now < beginTs) then
     return 3
 end
-if (endTs > 0 and now > endTs) then
+if (now > endTs or now >= startTs) then
     return 4
 end
 

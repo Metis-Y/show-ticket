@@ -21,7 +21,6 @@
           @click="switchType(t.id)"
         ><img v-if="t.icon" class="tab-icon" :src="t.icon" alt="" />{{ t.name }}</button>
       </div>
-      <button class="btn btn-ghost" @click="useNearby">{{ nearby ? '按距离排序 · 5 公里内' : '按距离排序' }}</button>
     </div>
 
     <div v-if="venues.length === 0" class="empty">这一页没有场馆了，回上一页或换个分类看看</div>
@@ -51,10 +50,6 @@
             <dt>已售</dt>
             <dd>{{ (v.sold || 0).toLocaleString() }} 张</dd>
           </div>
-          <div v-if="v.distance != null">
-            <dt>距离</dt>
-            <dd>{{ distText(v.distance) }}</dd>
-          </div>
         </dl>
       </div>
     </article>
@@ -70,14 +65,11 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import request from '../api'
-import { toast } from '../toast'
 
 const types = ref([])
 const activeType = ref(1)
 const venues = ref([])
 const current = ref(1)
-const nearby = ref(false)
-const pos = ref(null)
 
 const now = new Date()
 const todayText = `${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日`
@@ -95,10 +87,6 @@ onMounted(async () => {
 
 async function load() {
   const params = { typeId: activeType.value, current: current.value }
-  if (nearby.value && pos.value) {
-    params.x = pos.value.x
-    params.y = pos.value.y
-  }
   venues.value = await request.get('/venue/of/type', { params }) || []
 }
 
@@ -113,20 +101,6 @@ function page(d) {
   load()
 }
 
-// 浏览器定位 -> 带 x/y 查询，走后端 Redis GEO，5km 内按距离排序
-function useNearby() {
-  if (!navigator.geolocation) return toast('当前浏览器不支持定位，可以直接浏览列表', 'err')
-  navigator.geolocation.getCurrentPosition(
-    (p) => {
-      pos.value = { x: p.coords.longitude, y: p.coords.latitude }
-      nearby.value = true
-      current.value = 1
-      load()
-    },
-    () => toast('定位失败：种子场馆在上海，可把坐标定位到上海再试，或直接浏览列表', 'err')
-  )
-}
-
 function yuan(v) {
   return (v / 100).toFixed(0)
 }
@@ -134,9 +108,5 @@ function yuan(v) {
 // 场馆图片支持逗号分隔多张，取第一张
 function firstImg(images) {
   return String(images).split(',')[0]
-}
-
-function distText(d) {
-  return d < 1000 ? `${Math.round(d)} 米` : `${(d / 1000).toFixed(1)} 公里`
 }
 </script>

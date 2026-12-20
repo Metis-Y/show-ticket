@@ -1,74 +1,19 @@
-# ShowTicket · 高并发演出票务平台
+# 小现场 ｜艺术演出票务平台
 
-面向演出购票场景的全栈票务平台：高并发抢票、退票、电子票核销、RBAC 权限与操作审计，形成完整的票务业务闭环。
+## 项目全景
 
-技术栈：Spring Boot 3.5 · MyBatis-Plus · MySQL · Redis · RabbitMQ · Spring Security · JWT · AOP · WebSocket · Vue 3
-
----
-
-## 核心亮点
-
-### 1. 抢票：Redis + Lua 原子预扣，RabbitMQ 异步削峰
-
-- 抢票接口只执行一次 `grab.lua`，把「开售窗口 + 库存 + 一人一票」三个判断和预扣放在 Redis 内原子完成，正常路径不查数据库（仅库存键未预热时回源一次）；
-- 下单消息投递 RabbitMQ 后立即返回订单号，扣 DB 库存与插订单在消费者事务内完成，`orderId` 查重保证重复投递幂等；
-- 消费失败本地重试 3 次后进死信队列；发送侧开启 publisher confirm + return，nack/路由失败时回补 Redis 预扣；
-- 超时关单用「延迟队列 TTL + 死信路由」实现，条件更新 `status 1→4` 与支付互斥，定时扫表兜底；所有回补统一走 `compensate.lua`（SETNX 幂等 + 原子 INCR/SREM），多路径触发只回补一次；
-- 一人一票有 Redis Set 与 MySQL 生成列唯一索引两道防线。
-
-
-
-### 2. 认证与权限：JWT 双 Token + Spring Security RBAC
-
-- access token 15 分钟、refresh token 7 天，无状态鉴权，刷新与登出走 Redis；
-- `@EnableMethodSecurity` + `@PreAuthorize` 做方法级鉴权，权限集合按用户缓存在 Redis（`auth:permissions:<userId>`，TTL 30 分钟），未命中回源数据库并回填；
-- 订单、票券额外校验数据归属，越权统一返回「不存在」；
-- `@OperationLog` + AOP 环绕通知记录敏感操作，事务提交后才写成功，失败原因只接受白名单，审计写入使用事务，写日志失败不影响业务结果。
-
-细节：[03 RBAC 与操作审计](docs/03-RBAC与操作审计.md)
-
-### 3. 交易一致性：电子票、核销与退票
-
-- 支付成功在同一事务内签发 UUID v4 电子票，出票失败则支付回滚；
-- 核销用 `WHERE id = ? AND status = 'UNUSED'` 条件更新，只有更新成功才写核销记录，同一张票并发只成功一次；
-- `requestId` 唯一索引实现请求重试幂等：重复请求返回原核销时间与 `replayed=true`，换凭证/换场次判冲突；
-- 退票在同一事务内作废票券、订单转已退款、恢复 MySQL 库存并写入 Outbox。提交后同步回补 Redis，失败由定时任务重试，票券变更通过 WebSocket 推送。
-- 票主订阅 `/user/queue/ticket-status`，验票端订阅 `/topic/admission/{showId}`，入场统计实时刷新。
-
-细节：[04 电子票核销与退票](docs/04-电子票核销与退票.md)
-
-### 4. 自动化测试与 CI
-
-- JUnit 5 + Mockito 单元测试、MockMvc Web 测试、Testcontainers 集成测试三层，共 **61 项**；
-- Testcontainers 记录并启动 MySQL 8 / Redis 7 / RabbitMQ中间件，覆盖并发抢票、重复消费、退票回滚、核销并发与幂等、401/403、审计事务结果；
-- 用 `MockitoSpyBean` 注入写入故障，验证出票失败回滚支付、核销写失败回滚票券、库存回补失败回滚退票；
-- GitHub Actions 在 push / PR 时执行 `mvn -B clean test`，当前 **61 项全部通过**。
-
-细节：[05 自动化测试与 CI](docs/05-自动化测试与CI.md)
-
----
-
-## 其他功能（略）
-
-| 模块    | 实现                                              |
-| ----- | ----------------------------------------------- |
-| 场馆    | 详情缓存（逻辑过期防击穿 + 空值缓存防穿透）、GEO 附近场馆、HyperLogLog UV |
-| 剧评与社交 | 点赞 ZSet、关注流推模式、共同关注 Set 交集、关注/收藏                |
-| 开售提醒  | 收藏演出，开售前 15 分钟经 STOMP over WebSocket 推送         |
-| 登录风控  | 验证码同手机号 60 秒冷却、同 IP 小时配额，Lua 原子执行               |
-
----
+观众可以按城市、日期和票价搜索演出，查看入场须知和场次退票规则，抢票并支付后获得电子票。退票前可预览可退金额。验票员扫码核销，实时查看入场人数，管理员可通过审计日志追溯操作。
 
 ## 技术栈
 
-| 层次 | 技术 |
-| --- | --- |
-| 后端 | Java 21、Spring Boot 3.5、Spring MVC、Spring Security、Spring AOP |
-| 持久层 | MySQL 8.0、MyBatis-Plus |
+| 层次      | 技术                                                                                                             |
+| ------- | -------------------------------------------------------------------------------------------------------------- |
+| 后端      | Java 21、Spring Boot 3.5、Spring MVC、Spring Security、Spring AOP                                                  |
+| 持久层     | MySQL 8.0、MyBatis-Plus                                                                                         |
 | 缓存 / 消息 | Redis 7（String / Hash / Set / ZSet / GEO / BitMap / HyperLogLog / Lua）、RabbitMQ 3.12（TTL 延迟、死信、confirm/return） |
-| 鉴权 / 实时 | JWT（jjwt）、WebSocket + STOMP |
-| 前端 | Vue 3 + Vite + Vue Router + Axios，nginx 托管并反向代理 |
-| 测试 / 交付 | JUnit 5、Mockito、MockMvc、Testcontainers 1.21.4、GitHub Actions |
+| 鉴权 / 实时 | JWT（jjwt）、WebSocket + STOMP                                                                                    |
+| 前端      | Vue 3 + Vite + Vue Router + Axios，nginx 托管并反向代理                                                                |
+| 测试 / 交付 | JUnit 5、Mockito、MockMvc、Testcontainers 1.21.4、GitHub Actions                                                   |
 
 ---
 
@@ -86,7 +31,9 @@ JDK 21、Maven 3.9+、Node 18+、MySQL 8、Redis 7、RabbitMQ 3.12+。跑自动�
 mysql -u root -p --default-character-set=utf8mb4 < sql/show_ticket.sql
 ```
 
-脚本含 `DROP TABLE`，会重建 `show_ticket` 库中的表；已有数据请先备份，不要直接在生产库执行。
+脚本含 `DROP TABLE`，会重建 `show_ticket` 库中的表。需要保留数据时请勿导入，也不要批量执行 `sql/` 下的脚本。
+
+本机演示库已于 2026-12-12 使用 `sql/upgrade_show_ticket_refunds.sql` 完成一次性升级。它只适用于当时的旧数据，包含定向删除操作，请勿重跑。启动服务前请查看 [Redis 待办与联调清单](docs/07-智能票务助手实现计划.md#2026-12-12-本机数据更新与待办)。
 
 ### 2. 准备中间件
 
@@ -102,6 +49,28 @@ rabbitmqctl set_permissions -p show-ticket <用户名> ".*" ".*" ".*"
 也可以用仓库根目录的 `docker-compose.yml` 一键起 MySQL / Redis / RabbitMQ（地址与账号需和配置文件对齐）。
 
 ### 3. 启动后端
+
+使用票务助手时，在 `backend/config` 下将 `application-local.example.yaml` 复制为 `application-local.yaml`（已有文件请保留）。在 `showticket.ai` 下填写兼容 Chat Completions 的 `base-url`、`model` 和 `api-key`，保存后重启后端。DeepSeek 地址可填 `https://api.deepseek.com`，请求已关闭思考模式。本机配置已加入 Git 忽略列表。
+
+**按偏好推荐演出**使用同一份 `application-local.yaml`。在与 `ai` 同级的 `showticket.rag` 下填写 `api-key`，也可设置环境变量 `EMBEDDING_API_KEY` 或 `SILICONFLOW_API_KEY`。默认模型为 `BAAI/bge-m3`，`base-url` 为 `https://api.siliconflow.cn/v1`，后端会补上 `/embeddings`。Chroma 地址默认为 `http://127.0.0.1:8001`。
+
+在仓库根目录打开 PowerShell 启动 Chroma，保持该窗口运行，然后正常启动或重启后端。脚本复用本机已有的 Chroma CLI，可加 `-Chroma '路径\chroma.exe'` 指定其他安装位置。小现场的数据单独保存在 `backend/data/chroma`。
+
+```powershell
+# 启动独立的 Chroma 服务
+.\backend\scripts\start-chroma.ps1
+
+# 可选，在另一窗口手动同步并验证，仅需要 MySQL、Chroma 和向量服务
+mvn.cmd -f backend/pom.xml "-Dtest=ShowIndexLiveTests" "-DshowIndex=sync" test
+```
+
+配置向量密钥后，后端启动时异步核对两份索引，日志出现“演出索引同步成功，范围=全部”后即可测试。手动验证命令会额外输出 `RAG_CHECK`，列出演出数、条款数及查询状态。同步会向向量服务发送上架演出的标题、副标题、标签、简介和非空特殊条款，查询时仅发送偏好或事由。经服务新增、修改演出后，事务提交时自动按场次同步。每 5 分钟再次核对 MySQL，补齐遗漏的变更，清除已下架、已删除的演出和已撤销的条款。未变更的文本复用已有向量。设置 `showticket.rag.auto-sync: false` 可关闭自动同步。更换嵌入模型后重启后端，系统按模型名自动分开存放向量，旧集合保留。仅更换同一模型的密钥不影响索引。只按城市、日期、票价等条件找演出时无需向量服务。
+
+已有数据库首次升级会话功能时，执行 `sql/upgrade_agent_context.sql` 新增两张表。新安装的完整建库脚本已包含这两张表。
+
+已有数据库升级特殊退款功能时，执行 `sql/upgrade_special_refund.sql`，仅新增草稿、工单和图片材料表。新安装已包含这三张表。当前资格查询只判断本人票券能否申请，不建单、不退款。
+
+登录后进入「票务助手」，先问「上海大剧院在哪里？」，再问「那里几点开门？」。刷新后可查看历史问答，清空会删除本人聊天记录和摘要。模型配置三项全空时，仅支持本地场馆查询和简单追问。部分填写或模型异常时会提示错误。
 
 ```bash
 cd backend
@@ -144,9 +113,11 @@ cd backend
 mvn test
 ```
 
-需要 Docker 可用，Testcontainers 会自动启动 MySQL、Redis、RabbitMQ 并执行 `sql/` 下的初始化脚本。
+需要 Docker 可用，Testcontainers 会自动启动 MySQL、Redis、RabbitMQ 并执行 `sql/show_ticket.sql`。
 
 ### 6. 压测
+
+使用隔离的 MySQL、Redis 和 RabbitMQ 环境。普通演示库不包含 9100 场次，先按 [压测前置条件](loadtest/README.md#前置条件) 准备压测库，再启动后端。
 
 压测 token 由 `prepare_tokens.py` 用固定密钥签发，启动后端时设置同值的 `SHOW_TICKET_JWT_SECRET`，否则请求全部 401。
 
@@ -163,20 +134,28 @@ jmeter -n -t loadtest/benchmark.jmx -Jthreads=100 -Jloops=15 -Jramp=1 -Jshow=910
 
 ## 关键接口
 
-| 方法 | 路径 | 说明 | 权限 |
-| --- | --- | --- | --- |
-| POST | `/user/code?phone=` | 发送验证码（打印在后端日志） | 公开 |
-| POST | `/user/login` | 登录，返回 access / refresh token | 公开 |
-| POST | `/user/refresh` | refresh token 换新 access token | 公开 |
-| POST | `/ticket-order/grab/{showId}` | 抢票，立即返回订单号 | `order:buy` |
-| POST | `/ticket-order/pay/{orderId}` | 支付并出票 | `order:buy` |
-| GET | `/ticket-order/{orderId}` | 订单详情（落库前返回「处理中」） | `order:read` |
-| GET | `/ticket-order/of/me` | 我的订单 | `order:read` |
-| GET | `/tickets` | 我的电子票 | `ticket:read` |
-| POST | `/tickets/{id}/refund` | 退票 | `ticket:read` + `order:buy` |
-| POST | `/staff/ticket-verifications` | 核销（`showId` + `code` + `requestId`） | `ticket:verify` |
-| GET | `/staff/shows/{id}/admission` | 入场统计 | `ticket:verification:read` |
-| GET | `/admin/operation-logs` | 操作审计日志 | `audit:read` |
+| 方法   | 路径                                | 说明                                  | 权限                          |
+| ---- | --------------------------------- | ----------------------------------- | --------------------------- |
+| POST | `/agent/chat` | 提交 `{"message":"上海大剧院在哪里？"}`，通过 SSE 接收回答、场馆卡片、演出卡片及退票试算 | 已登录 |
+| GET | `/agent/history` | 查看本人会话的历史问答 | 已登录 |
+| DELETE | `/agent/history` | 清空本人会话、摘要和缓存 | 已登录 |
+| POST | `/user/code?phone=`               | 发送验证码（打印在后端日志）                      | 公开                          |
+| POST | `/user/login`                     | 登录，返回 access / refresh token        | 公开                          |
+| POST | `/user/refresh`                   | refresh token 换新 access token       | 公开                          |
+| GET  | `/show/search`                    | 分页搜索演出                              | 公开                          |
+| GET  | `/show/{id}/refund-policy`        | 查看场次退票规则                            | 公开                          |
+| GET  | `/show/{id}/refund-estimate?at=…` | 按售价试算指定时间的退款                        | 公开                          |
+| POST | `/ticket-order/grab/{showId}`     | 抢票，立即返回订单号                          | `order:buy`                 |
+| POST | `/ticket-order/pay/{orderId}`     | 支付并出票                               | `order:buy`                 |
+| GET  | `/ticket-order/{orderId}`         | 订单详情（落库前返回「处理中」）                    | `order:read`                |
+| GET  | `/ticket-order/of/me`             | 我的订单                                | `order:read`                |
+| GET  | `/tickets`                        | 我的电子票                               | `ticket:read`               |
+| GET  | `/tickets/{id}/refund-preview`    | 按实付金额预览退票，获取确认凭据                    | `ticket:read` + `order:buy` |
+| GET  | `/tickets/{id}/special-refund-eligibility` | 查询特殊退款申请资格，查看 `data.allowed` 和拒绝原因 `data.reason` | `ticket:read` + `order:buy` |
+| POST | `/tickets/{id}/refund`            | 提交 `confirmationToken` 确认退票         | `ticket:read` + `order:buy` |
+| POST | `/staff/ticket-verifications`     | 核销（`showId` + `code` + `requestId`） | `ticket:verify`             |
+| GET  | `/staff/shows/{id}/admission`     | 入场统计                                | `ticket:verification:read`  |
+| GET  | `/admin/operation-logs`           | 操作审计日志                              | `audit:read`                |
 
 ---
 
@@ -193,22 +172,13 @@ show-ticket
 │   │   ├── audit/            # AOP 审计
 │   │   └── config/ utils/    # 安全、缓存、JWT、限流
 │   ├── src/main/resources/   # application.yaml、Lua 脚本
-│   └── src/test/java/        # 61 项自动化测试
+│   └── src/test/java/        # 自动化测试
 ├── frontend/                 # Vue 3 + Vite + nginx
 ├── sql/                      # 基础脚本与迁移脚本
 ├── docs/                     # 技术文档
 ├── loadtest/                 # JMeter 计划与压测脚本
 └── docker-compose.yml        # 本地中间件环境
 ```
-
----
-
-## 已知不足 / 后续
-
-- 抢票采用 Redis 预扣与 MQ 异步落库。超时关单和退票通过同一张 Outbox 表记录回补任务，提交后同步回补 Redis，失败由定时任务重试。流程见 [06](docs/06-本地消息表与事务性Outbox.md)。
-- Redis 与 MySQL 的库存回补是两步操作，进程崩在中间会短暂不一致；
-- 未接 Actuator / Micrometer，缺少指标、链路追踪和告警；
-- 前端覆盖登录、场馆、抢票、订单、票券与核验主流程，未做响应式适配；
 
 ---
 
@@ -221,3 +191,4 @@ show-ticket
 - [04 电子票核销与退票](docs/04-电子票核销与退票.md)
 - [05 自动化测试与 CI](docs/05-自动化测试与CI.md)
 - [06 本地消息表与事务性 Outbox](docs/06-本地消息表与事务性Outbox.md)
+- [10 OpenTelemetry 埋点与 Langfuse 追踪](docs/10-OpenTelemetry埋点与Langfuse追踪.md)

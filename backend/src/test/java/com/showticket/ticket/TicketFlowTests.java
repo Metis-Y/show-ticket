@@ -24,6 +24,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.sql.Statement;
 import java.time.LocalDateTime;
+
+import static com.showticket.config.BusinessTime.BEIJING;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -123,9 +125,9 @@ class TicketFlowTests extends ContainerIntegrationSupport {
         long orderId = seed(true);
         Ticket ticket = payAndGet(orderId);
         Callable<Result> scan = () -> verification.verify(showId, staffId, ticket.getCode(), UUID.randomUUID().toString());
-        List<Result> outcomes = parallel(scan, scan, () -> tickets.refund(userId, ticket.getId()));
+        List<Result> outcomes = parallel(scan, scan, () -> refund(ticket));
         assertEquals(1, outcomes.stream().filter(Result::getSuccess).count());
-        assertTrue(List.of("退票时间已截止", "已核销票券不能退票").contains(outcomes.getLast().getErrorMsg()));
+        assertTrue(List.of("已超过退票截止时间", "已核销票券不能退票").contains(outcomes.getLast().getErrorMsg()));
         assertEquals(1, countVerifications(ticket.getId()));
         assertEquals(3, statusOf(orderId));
         assertEquals(9, mysqlStock());
@@ -148,9 +150,9 @@ class TicketFlowTests extends ContainerIntegrationSupport {
         long orderId = seed(false);
         Ticket ticket = payAndGet(orderId);
         redis.opsForSet().add(TICKET_ORDER_KEY + showId, userId.toString());
-        assertFalse(tickets.refund(staffId, ticket.getId()).getSuccess());
-        assertTrue(tickets.refund(userId, ticket.getId()).getSuccess());
-        assertFalse(tickets.refund(userId, ticket.getId()).getSuccess());
+        assertFalse(tickets.refund(staffId, ticket.getId(), null).getSuccess());
+        assertTrue(refund(ticket).getSuccess());
+        assertFalse(refund(ticket).getSuccess());
         assertEquals(6, statusOf(orderId));
         assertEquals("CANCELLED", ticketStatus(ticket.getId()));
         assertEquals(10, mysqlStock());
@@ -174,7 +176,7 @@ class TicketFlowTests extends ContainerIntegrationSupport {
         redis.delete(stockKey);
         redis.opsForList().rightPush(stockKey, "invalid stock type");
 
-        assertTrue(tickets.refund(userId, ticket.getId()).getSuccess());
+        assertTrue(refund(ticket).getSuccess());
         assertEquals(6, statusOf(orderId));
         assertEquals(10, mysqlStock());
         assertEquals(1, countOutbox(orderId, false));
@@ -195,18 +197,46 @@ class TicketFlowTests extends ContainerIntegrationSupport {
         long orderId = seed(false);
         Ticket ticket = payAndGet(orderId);
         jdbc.update("DELETE FROM tb_show_stock WHERE show_id = ?", showId);
-        assertThrows(IllegalStateException.class, () -> tickets.refund(userId, ticket.getId()));
+        assertThrows(IllegalStateException.class, () -> refund(ticket));
         assertEquals(2, statusOf(orderId));
         assertEquals("UNUSED", ticketStatus(ticket.getId()));
         assertEquals("9", redis.opsForValue().get(GRAB_STOCK_KEY + showId));
         assertEquals(0, countOutbox(orderId, false));
     }
 
+    private Result refund(Ticket ticket) {
+        var preview = (TicketService.Preview) tickets.preview(userId, ticket.getId()).getData();
+        return tickets.refund(userId, ticket.getId(), preview.confirmationToken());
+    }
+
+    @Test
+    void validRefundAndVerificationCompeteInOverlappingWindow() throws Exception {
+        long id = seed(true);
+        var start = LocalDateTime.now(BEIJING).plusMinutes(90);
+        jdbc.update("UPDATE tb_show SET start_time=?,pay_value=20000 WHERE id=?", start, showId);
+        jdbc.update("UPDATE refund_policy SET deadline_hours=1 WHERE show_id=?", showId);
+        jdbc.update("UPDATE refund_tier r JOIN refund_policy p ON p.id=r.policy_id SET r.before_hours=1, r.refund_percent=80 WHERE p.show_id=?", showId);
+        var ticket = payAndGet(id);
+        var preview = (TicketService.Preview) tickets.preview(userId, ticket.getId()).getData();
+        assertEquals(16000L, preview.refundFen());
+        var outcomes = parallel(
+                () -> verification.verify(showId, staffId, ticket.getCode(), UUID.randomUUID().toString()),
+                () -> tickets.refund(userId, ticket.getId(), preview.confirmationToken()));
+        assertEquals(1, outcomes.stream().filter(Result::getSuccess).count());
+        boolean refunded = outcomes.getLast().getSuccess();
+        assertEquals(refunded ? 6 : 3, statusOf(id));
+        assertEquals(refunded ? "CANCELLED" : "USED", ticketStatus(ticket.getId()));
+        assertEquals(refunded ? 0 : 1, countVerifications(ticket.getId()));
+        assertEquals(refunded ? 10 : 9, mysqlStock());
+        assertEquals(refunded ? "10" : "9", redis.opsForValue().get(GRAB_STOCK_KEY + showId));
+        assertEquals(refunded ? 1 : 0, countOutbox(id, true));
+    }
+
     private long seed(boolean open) {
         userId = user();
         staffId = user();
         long venue = jdbc.queryForObject("SELECT id FROM tb_venue ORDER BY id LIMIT 1", Long.class);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(BEIJING);
         showId = insert("INSERT INTO tb_show (venue_id, title, start_time, finish_time) VALUES (?, ?, ?, ?)",
                 venue, "核销集成测试", now.plusHours(open ? 1 : 4), now.plusHours(6));
         jdbc.update("INSERT INTO tb_show_stock (show_id, stock, begin_time, end_time) VALUES (?, 9, ?, ?)",
@@ -214,6 +244,8 @@ class TicketFlowTests extends ContainerIntegrationSupport {
         long orderId = ThreadLocalRandom.current().nextLong(8_000_000_000_000_000_000L, 8_100_000_000_000_000_000L);
         jdbc.update("INSERT INTO tb_ticket_order (id, user_id, show_id, status, create_time) VALUES (?, ?, ?, 1, ?)",
                 orderId, userId, showId, now);
+        jdbc.update("INSERT INTO refund_policy(show_id, refund_enabled, deadline_hours) VALUES (?,1,2)", showId);
+        jdbc.update("INSERT INTO refund_tier(policy_id,before_hours,refund_percent) SELECT id,2,100 FROM refund_policy WHERE show_id=?", showId);
         stock.warmUp(showId);
         UserDTO principal = new UserDTO();
         principal.setId(userId);

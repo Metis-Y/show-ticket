@@ -5,6 +5,8 @@ import { toast } from './toast'
 const routes = [
   { path: '/login', component: () => import('./views/Login.vue') },
   { path: '/', component: () => import('./views/Home.vue') },
+  { path: '/shows', component: () => import('./views/ShowSearch.vue') },
+  { path: '/assistant', component: () => import('./views/Assistant.vue'), meta: { requiresAuth: true } },
   { path: '/venue/:id', component: () => import('./views/VenueDetail.vue') },
   {
     path: '/orders',
@@ -49,8 +51,10 @@ router.beforeEach(async (to) => {
       if (to.meta.permission) return '/forbidden'
     }
   }
+  if ((to.meta.requiresAuth || to.meta.permission) && !hasSession()) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
   if (to.meta.permission) {
-    if (!hasSession()) return { path: '/login', query: { redirect: to.fullPath } }
     if (!hasPermission(to.meta.permission)) return '/forbidden'
   }
 })

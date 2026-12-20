@@ -3,13 +3,15 @@ package com.showticket.service.impl;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.showticket.dto.Result;
 import com.showticket.dto.UserDTO;
+import com.showticket.entity.Show;
+import com.showticket.entity.ShowStock;
 import com.showticket.entity.TicketOrder;
+import com.showticket.mapper.ShowMapper;
 import com.showticket.mapper.TicketOrderMapper;
 import com.showticket.mq.TicketMessageProducer;
 import com.showticket.mq.TicketOrderMessage;
 import com.showticket.service.IShowStockService;
 import com.showticket.service.ITicketOrderService;
-import com.showticket.service.StockReleaseOutbox;
 import com.showticket.ticket.TicketService;
 import com.showticket.utils.RedisIdWorker;
 import com.showticket.utils.TicketCompensator;
@@ -27,7 +29,9 @@ import jakarta.annotation.Resource;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import static com.showticket.utils.RedisConstants.KEY_PREFIX;
@@ -68,9 +72,9 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
     @Resource
     private TicketCompensator ticketCompensator;
     @Resource
-    private StockReleaseOutbox stockReleaseOutbox;
-        @Resource
     private TicketService ticketService;
+    @Resource
+    private ShowMapper showMapper;
 
     /**
      * 对照实验开关：async=MQ 异步落库（默认，线上实现）
@@ -210,10 +214,10 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
 
         // 2. 扣减 DB 库存：Redis 只是预扣，DB 才是最终依据
         //    条件更新 stock > 0 起到乐观锁作用，更新 0 行即说明 DB 已无票
-        boolean deducted = showStockService.update()
-                .setSql("stock = stock - 1")
-                .eq("show_id", showId)
-                .gt("stock", 0)
+        boolean deducted = showStockService.lambdaUpdate()
+                .setDecrBy(ShowStock::getStock, 1)
+                .eq(ShowStock::getShowId, showId)
+                .gt(ShowStock::getStock, 0)
                 .update();
         if (!deducted) {
             // Redis 有票而 DB 无票，说明数据不一致：回补 Redis 并告警
@@ -255,11 +259,20 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
         if (order.getStatus() != STATUS_UNPAID) {
             return Result.fail("订单已关闭，无法支付");
         }
+        Show show = showMapper.selectById(order.getShowId());
+        if (show == null) {
+            return Result.fail("演出不存在");
+        }
+        Long payAmount = show.getPayValue();
+        if (payAmount == null || payAmount < 0) {
+            return Result.fail("演出票价未配置");
+        }
         LocalDateTime now = LocalDateTime.now();
         // 条件更新：只有未支付才能改成已支付，防止与超时关单并发
         boolean updated = update()
                 .set("status", STATUS_PAID)
                 .set("pay_time", now)
+                .set("pay_amount", payAmount)
                 .set("update_time", now)
                 .eq("id", orderId)
                 .eq("status", STATUS_UNPAID)
@@ -301,15 +314,7 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
             return true;
         }
 
-        boolean stockRestored = showStockService.update()
-                .setSql("stock = stock + 1")
-                .eq("show_id", order.getShowId())
-                .isNotNull("stock")
-                .update();
-        if (!stockRestored) {
-            throw new IllegalStateException("超时关单数据库库存回补失败 orderId=" + orderId);
-        }
-        stockReleaseOutbox.enqueue(orderId, order.getShowId(), order.getUserId());
+        showStockService.releaseForOrder(order);
 
         return true;
     }
@@ -330,6 +335,10 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
         if (!order.getUserId().equals(userId)) {
             return Result.fail("订单不存在");
         }
+        Show show = showMapper.selectById(order.getShowId());
+        if (show != null) {
+            order.setShowTitle(show.getTitle());
+        }
         return Result.ok(order);
     }
 
@@ -340,6 +349,14 @@ public class TicketOrderServiceImpl extends ServiceImpl<TicketOrderMapper, Ticke
                 .eq("user_id", userId)
                 .orderByDesc("create_time")
                 .list();
+        if (!orders.isEmpty()) {
+            List<Long> showIds = orders.stream().map(TicketOrder::getShowId).distinct().toList();
+            Map<Long, String> titles = new HashMap<>();
+            for (Show show : showMapper.selectBatchIds(showIds)) {
+                titles.put(show.getId(), show.getTitle());
+            }
+            orders.forEach(order -> order.setShowTitle(titles.get(order.getShowId())));
+        }
         return Result.ok(orders);
     }
 

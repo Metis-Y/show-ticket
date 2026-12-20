@@ -50,7 +50,6 @@ public class WsSubscriptionGuard implements ChannelInterceptor {
             return false;
         }
         return switch (destination) {
-            case "/user/queue/show-remind" -> true;
             case "/user/queue/ticket-status" -> permissions.findCodes(userId).contains("ticket:read");
             default -> ADMISSION.matcher(destination).matches()
                     && permissions.findCodes(userId).contains("ticket:verification:read");

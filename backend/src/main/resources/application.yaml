@@ -1,6 +1,8 @@
 server:
   port: 8081
 spring:
+  config:
+    import: "optional:file:./config/application-local.yaml,optional:file:./backend/config/application-local.yaml"
   application:
     name: show-ticket
   datasource:
@@ -44,6 +46,19 @@ spring:
           multiplier: 2
   jackson:
     default-property-inclusion: non_null # JSON处理时忽略非空字段
+showticket:
+  rag:
+    chroma-url: ${CHROMA_URL:http://127.0.0.1:8001}
+    base-url: ${EMBEDDING_BASE_URL:https://api.siliconflow.cn/v1}
+    model: ${EMBEDDING_MODEL:BAAI/bge-m3}
+    api-key: ${EMBEDDING_API_KEY:${SILICONFLOW_API_KEY:}}
+    min-score: 0.40
+  ai:
+    context:
+      max-tokens: 128000
+      compress-percent: 80
+      summary-tokens: 4096
+
 mybatis-plus:
   type-aliases-package: com.showticket.entity # 别名扫描包
 app:
@@ -58,9 +73,6 @@ app:
     enabled: true
   auth:
     permissions-ttl: 30m
-  remind:
-    # 演出开售前多少分钟推送 WebSocket 提醒
-    advance-minutes: 15
 jwt:
   # 多实例或需要跨重启复用 access token 时，配置相同的高熵密钥（至少 32 字节）。
   secret: ${SHOW_TICKET_JWT_SECRET:}

@@ -1,57 +1,53 @@
 package com.showticket.controller;
 
-
 import com.showticket.dto.Result;
+import com.showticket.dto.ShowQuery;
 import com.showticket.entity.Show;
 import com.showticket.service.IShowService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.*;
 
-import jakarta.annotation.Resource;
+import java.time.LocalDateTime;
 
-/**
- * <p>
- *  前端控制器
- * </p>
- *
- * @author show-ticket
- * @since 2026-01-01
- */
 @RestController
 @RequestMapping("/show")
+@RequiredArgsConstructor
 public class ShowController {
+    private final IShowService showService;
 
-    @Resource
-    private IShowService showService;
-
-    /**
-     * 新增普通券
-     * @param show 演出信息
-     * @return 演出id
-     */
     @PostMapping
     public Result addShow(@RequestBody Show show) {
-        showService.save(show);
+        showService.create(show, false);
         return Result.ok(show.getId());
     }
 
-    /**
-     * 新增抢票券
-     * @param show 演出信息，包含抢票信息
-     * @return 演出id
-     */
-    @PostMapping("grab")
+    @PostMapping("/grab")
     public Result addGrabShow(@RequestBody Show show) {
-        showService.addGrabShow(show);
+        showService.create(show, true);
         return Result.ok(show.getId());
     }
 
-    /**
-     * 查询场馆的演出列表
-     * @param venueId 场馆id
-     * @return 演出列表
-     */
     @GetMapping("/list/{venueId}")
-    public Result queryShowOfVenue(@PathVariable("venueId") Long venueId) {
-       return showService.queryShowOfVenue(venueId);
+    public Result queryShowOfVenue(@PathVariable Long venueId) {
+        return showService.queryShowOfVenue(venueId);
+    }
+
+    @GetMapping("/search")
+    public Result search(@ModelAttribute ShowQuery query, BindingResult binding) {
+        if (binding.hasErrors()) return Result.fail("搜索参数格式错误，请检查时间、票价、售票状态和排序方式");
+        return showService.search(query);
+    }
+
+    @GetMapping("/{id}/refund-policy")
+    public Result policy(@PathVariable Long id) {
+        return showService.refundPolicy(id);
+    }
+
+    @GetMapping("/{id}/refund-estimate")
+    public Result estimate(@PathVariable Long id, @RequestParam("at")
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime at) {
+        return showService.estimate(id, at);
     }
 }

@@ -10,11 +10,10 @@ import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 
 /**
- * WebSocket 配置：STOMP over WebSocket，用于演出开售提醒等「服务端主动推送」场景。
+ * 通过 STOMP 推送用户票券状态和演出入场统计变更。
  *
  * <p>前端握手时把 JWT 放在 URL query（{@code ?token=xxx}），由 {@link WsHandshakeInterceptor}
- * 验签；验出的 userId 在 CONNECT 帧挂到 Principal 上，之后
- * {@code convertAndSendToUser(userId, "/queue/show-remind", payload)} 才能定向推给该用户的连接。</p>
+ * 验签。CONNECT 时将 userId 绑定到 Principal，用于定向推送票券状态。</p>
  */
 @Configuration
 @EnableWebSocketMessageBroker

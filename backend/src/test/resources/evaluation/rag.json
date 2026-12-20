@@ -1,0 +1,448 @@
+[
+  {
+    "id": "R01",
+    "split": "dev",
+    "question": "上海有那种进场后我能自己选跟谁走、换个人看剧情也会不同的戏吗？",
+    "request": {
+      "city": "上海",
+      "semanticQuery": "观众自己决定跟哪个角色走，能换视角看故事"
+    },
+    "relevantIds": [
+      15,
+      2037
+    ],
+    "rationale": "两场均允许自由跟随演员，固定座位观看多线剧情不算。",
+    "candidateCount": 178
+  },
+  {
+    "id": "R02",
+    "split": "dev",
+    "question": "想听有人念诗也有人唱歌的现场，最好能听见口琴，三百以内。",
+    "request": {
+      "maxPrice": 300,
+      "semanticQuery": "诗朗诵和唱歌穿插，有口琴伴奏"
+    },
+    "relevantIds": [
+      2068,
+      2108
+    ],
+    "rationale": "两场都朗读诗作、演唱并使用口琴，仅歌词有诗意不算。",
+    "candidateCount": 159
+  },
+  {
+    "id": "R03",
+    "split": "dev",
+    "question": "在上海想带孩子看戏，最近他迷潜艇，还想看看海怪有多大。",
+    "request": {
+      "city": "上海",
+      "type": 2,
+      "semanticQuery": "适合孩子的潜艇探险剧，海底有大怪物"
+    },
+    "relevantIds": [
+      4082
+    ],
+    "rationale": "潜艇航行与巨型乌贼触手同时出现，排除海洋标本展。",
+    "candidateCount": 61
+  },
+  {
+    "id": "R04",
+    "split": "dev",
+    "question": "想在上海找个能淘实体唱片的音乐节，逛完接着听乐队，四百封顶。",
+    "request": {
+      "city": "上海",
+      "maxPrice": 400,
+      "semanticQuery": "能边淘唱片边听乐队的音乐节"
+    },
+    "relevantIds": [
+      3010,
+      4068
+    ],
+    "rationale": "两场都有唱片摊和现场演出，只有普通市集的不计。",
+    "candidateCount": 127
+  },
+  {
+    "id": "R05",
+    "split": "dev",
+    "question": "想看邻里群像戏，几家人本来只打算落个脚，一住就住到了孙辈。",
+    "request": {
+      "semanticQuery": "临时住处变成几代人的家，邻里在院子里一起生活"
+    },
+    "relevantIds": [
+      2061,
+      3048
+    ],
+    "rationale": "两场都以眷村院落表现暂居到扎根的三代生活。",
+    "candidateCount": 286
+  },
+  {
+    "id": "R06",
+    "split": "dev",
+    "question": "在上海看展，想看看平时扔掉的塑料还能怎么做成家里用的东西，200以内。",
+    "request": {
+      "city": "上海",
+      "maxPrice": 200,
+      "semanticQuery": "废塑料再利用做家居用品的展览"
+    },
+    "relevantIds": [
+      2098
+    ],
+    "rationale": "明确展出再生塑料家具，普通家具设计和废料雕塑不满足两项条件。",
+    "candidateCount": 65
+  },
+  {
+    "id": "R07",
+    "split": "test",
+    "question": "上海有没有拍了十年都没换城市的摄影展？想看这座城从早忙到晚的样子。",
+    "request": {
+      "city": "上海",
+      "semanticQuery": "用十年跟拍同一座城，从早市到下班后的街景"
+    },
+    "relevantIds": [
+      2054
+    ],
+    "rationale": "同城十年且跨清晨与深夜。4009 同样拍了十年，却跨百城且只拍清晨。",
+    "candidateCount": 178
+  },
+  {
+    "id": "R08",
+    "split": "test",
+    "question": "想和异地的朋友比较各地刚天亮时是什么样，有按时差看照片的展吗？",
+    "request": {
+      "semanticQuery": "不同城市天亮时的照片，能按时区对比"
+    },
+    "relevantIds": [
+      4009
+    ],
+    "rationale": "百城清晨按纬度和时区排列，单城按时间排列不算。",
+    "candidateCount": 286
+  },
+  {
+    "id": "R09",
+    "split": "test",
+    "question": "在上海想听电音放空，怕那种开头很轻、后面突然开始蹦迪的，三百以内。",
+    "request": {
+      "city": "上海",
+      "maxPrice": 300,
+      "semanticQuery": "从头到尾都很轻的电子乐，鼓点不明显，不转成舞曲"
+    },
+    "relevantIds": [
+      4085
+    ],
+    "rationale": "长音、延迟和弱节拍符合需求。4026 后段进入 techno。",
+    "candidateCount": 102
+  },
+  {
+    "id": "R10",
+    "split": "test",
+    "question": "想找场爵士听两个人用乐器聊天，一个吹萨克斯，一个弹钢琴，别全照谱子来。",
+    "request": {
+      "semanticQuery": "爵士现场，萨克斯和钢琴你来我往地即兴发挥"
+    },
+    "relevantIds": [
+      4033,
+      4071
+    ],
+    "rationale": "户外四重奏和小剧场演出都明确两件乐器轮流即兴。",
+    "candidateCount": 286
+  },
+  {
+    "id": "R11",
+    "split": "test",
+    "question": "想带外婆在上海看看以前街坊怎么过日子，除了照片还要有住过那里的人亲口讲的故事，150以内。",
+    "request": {
+      "city": "上海",
+      "maxPrice": 150,
+      "semanticQuery": "有街坊老照片和当年住户口述回忆的展览",
+      "type": 4
+    },
+    "relevantIds": [
+      2051,
+      2101
+    ],
+    "rationale": "分别有居民录音和口述记录，4064 仅做新旧照片对比。",
+    "candidateCount": 31
+  },
+  {
+    "id": "R12",
+    "split": "test",
+    "question": "上海有没有能像拉动时间滑块一样，把同一个街角以前和现在对着看的展？",
+    "request": {
+      "city": "上海",
+      "type": 4,
+      "semanticQuery": "相同机位重拍老街，把过去和今天的照片放在一起"
+    },
+    "relevantIds": [
+      4064
+    ],
+    "rationale": "每张老照片都有今日同角度对应图，单纯陈列旧照不算。",
+    "candidateCount": 44
+  },
+  {
+    "id": "R13",
+    "split": "test",
+    "question": "记得有出戏，后台好像把场地订重了，一边演得撕心裂肺，另一边拼命逗笑。票价三百以内的场次有哪些？",
+    "request": {
+      "maxPrice": 300,
+      "semanticQuery": "两个剧团撞了排练档期，在一个台上演悲剧和喜剧"
+    },
+    "relevantIds": [
+      2039,
+      3033,
+      3043
+    ],
+    "rationale": "三个版本都写明悲喜冲突与共用场地，苏州版 3037 超预算。",
+    "candidateCount": 159
+  },
+  {
+    "id": "R14",
+    "split": "test",
+    "question": "想看莎翁笔下那对被家里拆散的恋人，阳台上那段我想看他们跳，不想听他们唱。",
+    "request": {
+      "semanticQuery": "两家结仇的恋人，阳台戏用双人舞表达而非对唱"
+    },
+    "relevantIds": [
+      2130
+    ],
+    "rationale": "芭蕾版写明阳台双人舞，3034 是歌剧二重唱。",
+    "candidateCount": 286
+  },
+  {
+    "id": "R15",
+    "split": "test",
+    "question": "上海有把白天鹅那段改得比较现代的版本吗？想看看双人舞跟老版有什么不同。",
+    "request": {
+      "city": "上海",
+      "type": 2,
+      "semanticQuery": "天鹅的故事融入现代舞，男女主角托举有改编"
+    },
+    "relevantIds": [
+      2056
+    ],
+    "rationale": "保留白色群舞但改了双人舞托举，经典编排版本不计。",
+    "candidateCount": 61
+  },
+  {
+    "id": "R16",
+    "split": "test",
+    "question": "在上海想听那种能跟着跳起来的传统乐器现场，琵琶配电子节奏那种，五百以内。",
+    "request": {
+      "city": "上海",
+      "maxPrice": 500,
+      "semanticQuery": "琵琶等民乐和电子舞曲节奏混搭"
+    },
+    "relevantIds": [
+      4038
+    ],
+    "rationale": "琵琶与合成器、鼓机同台，4031 是民乐搭配西洋弦乐。",
+    "candidateCount": 146
+  },
+  {
+    "id": "R17",
+    "split": "test",
+    "question": "我喜欢听不同地方的民间乐器互相搭，尤其喜欢手鼓，想听它跟别的地域的乐器合奏，四百以内。",
+    "request": {
+      "maxPrice": 400,
+      "semanticQuery": "不同地域的民间音乐碰撞，有手鼓参与合奏"
+    },
+    "relevantIds": [
+      4053,
+      4092
+    ],
+    "rationale": "两场都明确有手鼓和跨地域民乐组合，普通民谣打击乐伴奏不算。",
+    "candidateCount": 203
+  },
+  {
+    "id": "R18",
+    "split": "test",
+    "question": "想听刚冒头的乐队，偏后朋克，签没签厂牌都行。上海四百以内有哪些？",
+    "request": {
+      "city": "上海",
+      "maxPrice": 400,
+      "semanticQuery": "新乐队拼盘，后朋克风格，签约与否不限"
+    },
+    "relevantIds": [
+      2105,
+      4043
+    ],
+    "rationale": "未签约乐队和厂牌新人两场分别写有后朋克、后朋。",
+    "candidateCount": 127
+  },
+  {
+    "id": "R19",
+    "split": "test",
+    "question": "想在上海听在校生自己组的乐队玩流行朋克，不是毕业很多年的歌手回来唱校园老歌。",
+    "request": {
+      "city": "上海",
+      "semanticQuery": "学生乐队现场演流行朋克"
+    },
+    "relevantIds": [
+      2049,
+      4073
+    ],
+    "rationale": "两场均有校园乐队和流行朋克，校园怀旧金曲不计。",
+    "candidateCount": 178
+  },
+  {
+    "id": "R20",
+    "split": "test",
+    "question": "想在上海找个能坐在草地上听民谣的地方，怕冷，有没有能烤火、买点热的那种？",
+    "request": {
+      "city": "上海",
+      "semanticQuery": "冷天户外听民谣，草坪上有取暖和热饮"
+    },
+    "relevantIds": [
+      4078
+    ],
+    "rationale": "同时明确草坪、民谣、暖炉和热饮。",
+    "candidateCount": 178
+  },
+  {
+    "id": "R21",
+    "split": "test",
+    "question": "想听音乐又想去换几本读完的书，上海有这种周末活动吗？三百以内。",
+    "request": {
+      "city": "上海",
+      "maxPrice": 300,
+      "semanticQuery": "周末能交换旧书、听歌的户外活动"
+    },
+    "relevantIds": [
+      2072
+    ],
+    "rationale": "明确有旧书交换，唱片和手作摊不能替代。",
+    "candidateCount": 102
+  },
+  {
+    "id": "R22",
+    "split": "test",
+    "question": "想让孩子看看石窟里的画，又想像真的进了洞里一样四处看，上海两百以内有吗？",
+    "request": {
+      "city": "上海",
+      "maxPrice": 200,
+      "type": 4,
+      "semanticQuery": "古代石窟壁画展，能体验走进数字复原的洞里"
+    },
+    "relevantIds": [
+      3014,
+      4019
+    ],
+    "rationale": "两场都展示敦煌壁画并提供虚拟洞窟体验，单纯投影画作不算。",
+    "candidateCount": 43
+  },
+  {
+    "id": "R23",
+    "split": "test",
+    "question": "想听一场完全没人唱歌的乐队现场，音乐慢慢推上去，屏幕上有海浪，一直像在等涨潮。",
+    "request": {
+      "semanticQuery": "纯器乐乐队逐渐增强，背景有海浪影像"
+    },
+    "relevantIds": [
+      4046
+    ],
+    "rationale": "明确纯器乐、渐强与潮汐影像。4048 未写海浪，3020 有快慢歌。",
+    "candidateCount": 286
+  },
+  {
+    "id": "R24",
+    "split": "test",
+    "question": "上海两百以内，想逛一个我走过去就能让画面或声音跟着变的展，能感应我的动作那种。",
+    "request": {
+      "city": "上海",
+      "maxPrice": 200,
+      "semanticQuery": "感应脚步触发画面或声音变化的互动展"
+    },
+    "relevantIds": [
+      2050,
+      2126,
+      3015
+    ],
+    "rationale": "分别是脚步改变声场、走动改变灯带和音阶、脚步改变花和水流。14 是反射视角变化，4039 明确的是手势触发。",
+    "candidateCount": 65
+  },
+  {
+    "id": "R25",
+    "split": "test",
+    "question": "想听和海有关的现场，海浪是放给眼睛看的，慢歌时能看到海，不是只听到浪声。",
+    "request": {
+      "semanticQuery": "唱慢歌时背景出现海浪画面"
+    },
+    "relevantIds": [
+      2084,
+      3020
+    ],
+    "rationale": "两场都写明慢歌配海浪影像。3002 只有采样，4046 是纯器乐。",
+    "candidateCount": 286
+  },
+  {
+    "id": "R26",
+    "split": "test",
+    "question": "上海有没有那种很小的弹唱现场，像坐在酒吧里听老板讲晚归客人的故事？两百以内。",
+    "request": {
+      "city": "上海",
+      "maxPrice": 200,
+      "semanticQuery": "吧台边弹唱，穿插夜归人的故事，座位很少"
+    },
+    "relevantIds": [
+      4097
+    ],
+    "rationale": "三十座小剧场、吧台弹唱与夜归故事都符合。",
+    "candidateCount": 65
+  },
+  {
+    "id": "R27",
+    "split": "test",
+    "question": "想在上海听大编制的宇宙主题演出，既有古典作品又有科幻片里的旋律，能边听边看星空。",
+    "request": {
+      "city": "上海",
+      "semanticQuery": "管弦乐演太空古典作品和科幻电影配乐，配星空画面"
+    },
+    "relevantIds": [
+      4061
+    ],
+    "rationale": "有行星组曲、科幻配乐和环幕星图，星空户外音乐节不算。",
+    "candidateCount": 178
+  },
+  {
+    "id": "R28",
+    "split": "test",
+    "question": "喜欢看舞台上的反差，两个帮派打得不可开交，偏偏小情侣爱上了。想听中文唱的，带点爵士味。",
+    "request": {
+      "semanticQuery": "帮派对立下的爱情故事，中文演唱，有爵士配乐"
+    },
+    "relevantIds": [
+      2095
+    ],
+    "rationale": "纽约帮派、恋人、爵士与中文填词同时符合，家族冲突的歌剧不计。",
+    "candidateCount": 286
+  },
+  {
+    "id": "R29",
+    "split": "test",
+    "question": "在上海想逛露天雕塑，最好能沿着小路边走边看，看看拆下来的旧零件怎么变成作品。",
+    "request": {
+      "city": "上海",
+      "type": 4,
+      "semanticQuery": "沿户外步道散布的雕塑，材料里有废旧部件"
+    },
+    "relevantIds": [
+      4054
+    ],
+    "rationale": "步道旁有废旧构件雕塑，仅有户外作品或金属材料不够。",
+    "candidateCount": 44
+  },
+  {
+    "id": "R30",
+    "split": "test",
+    "question": "想听大自然是怎么被写进交响乐的，尤其是天气或者季节变化，上海预算四百。",
+    "request": {
+      "city": "上海",
+      "maxPrice": 400,
+      "semanticQuery": "用管弦乐描绘天气或四季的变化"
+    },
+    "relevantIds": [
+      18,
+      2119
+    ],
+    "rationale": "一场表现季节更替，一场写到溪流和暴风雨。4023 是弦乐四重奏且未明确天气变化。",
+    "candidateCount": 127
+  }
+]

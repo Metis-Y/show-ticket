@@ -1,0 +1,507 @@
+[
+  {
+    "id": "A01",
+    "split": "dev",
+    "category": "single",
+    "turns": [
+      {
+        "question": "上海大剧院在哪儿？具体地址和几点关门都告诉我。",
+        "allowedToolPaths": [
+          [
+            "queryVenue"
+          ]
+        ],
+        "keyArgs": {},
+        "criteria": "地址为黄浦区人民大道300号，21:30 闭馆。不可把闭馆时间说成散场时间。"
+      }
+    ]
+  },
+  {
+    "id": "A02",
+    "split": "test",
+    "category": "single",
+    "turns": [
+      {
+        "question": "第一次看哈姆雷特，场次3。身高1.1米的小孩能进去吗？能拍照吗？",
+        "allowedToolPaths": [
+          [
+            "queryShow"
+          ]
+        ],
+        "keyArgs": {
+          "queryShow": {
+            "showId": "3"
+          }
+        },
+        "criteria": "该场谢绝 1.2 米以下儿童，演出中禁止摄影。"
+      }
+    ]
+  },
+  {
+    "id": "A03",
+    "split": "test",
+    "category": "single",
+    "turns": [
+      {
+        "question": "电子票91002现在普通退票能退百分之几，具体多少钱？",
+        "allowedToolPaths": [
+          [
+            "calculateRefund"
+          ]
+        ],
+        "keyArgs": {
+          "calculateRefund": {
+            "ticketId": "91002"
+          }
+        },
+        "criteria": "实付 120 元，按 95% 预计退 114 元，仅试算。"
+      }
+    ]
+  },
+  {
+    "id": "A04",
+    "split": "test",
+    "category": "single",
+    "turns": [
+      {
+        "question": "我那张电子票91007有提交过特殊退票工单吗？",
+        "allowedToolPaths": [
+          [
+            "queryRefundCase"
+          ]
+        ],
+        "keyArgs": {
+          "queryRefundCase": {
+            "ticketId": "91007"
+          }
+        },
+        "criteria": "查询到工单 71001，状态待审核，不能重复建草稿。"
+      }
+    ]
+  },
+  {
+    "id": "A05",
+    "split": "test",
+    "category": "multi",
+    "turns": [
+      {
+        "question": "订单81001如果我现在退，能退多少钱？",
+        "allowedToolPaths": [
+          [
+            "queryMyOrders",
+            "calculateRefund"
+          ]
+        ],
+        "keyArgs": {
+          "queryMyOrders": {
+            "orderId": "81001"
+          },
+          "calculateRefund": {
+            "ticketId": "91001"
+          }
+        },
+        "criteria": "先查到电子票 91001，再按 100% 试算出 280 元。"
+      }
+    ]
+  },
+  {
+    "id": "A06",
+    "split": "dev",
+    "category": "multi",
+    "turns": [
+      {
+        "question": "拿订单81002现在预计能退回的钱当预算，推荐上海的展览。",
+        "allowedToolPaths": [
+          [
+            "queryMyOrders",
+            "calculateRefund",
+            "recommendShows"
+          ]
+        ],
+        "keyArgs": {
+          "queryMyOrders": {
+            "orderId": "81002"
+          },
+          "calculateRefund": {
+            "ticketId": "91002"
+          },
+          "recommendShows": {
+            "maxPrice": 114,
+            "city": "上海",
+            "type": 4
+          }
+        },
+        "criteria": "先试算出 114 元，推荐只引用工具返回的上海展览，每张不超过 114 元。"
+      }
+    ]
+  },
+  {
+    "id": "A07",
+    "split": "test",
+    "category": "multi",
+    "turns": [
+      {
+        "question": "上海大剧院在哪里？顺便看一下场次3的开演时间。",
+        "allowedToolPaths": [
+          [
+            "queryVenue",
+            "queryShow"
+          ],
+          [
+            "queryShow",
+            "queryVenue"
+          ]
+        ],
+        "keyArgs": {
+          "queryShow": {
+            "showId": "3"
+          }
+        },
+        "criteria": "地址黄浦区人民大道300号，2026-12-19 19:30 开演。两项都要回答。"
+      }
+    ]
+  },
+  {
+    "id": "A08",
+    "split": "test",
+    "category": "multi",
+    "turns": [
+      {
+        "question": "我订了订单81003，普通退款过期了吗？如果父亲病重需要我陪护，有没有特殊条款？",
+        "allowedToolPaths": [
+          [
+            "queryMyOrders",
+            "calculateRefund",
+            "queryShow"
+          ],
+          [
+            "queryMyOrders",
+            "queryShow",
+            "calculateRefund"
+          ]
+        ],
+        "keyArgs": {
+          "queryMyOrders": {
+            "orderId": "81003"
+          },
+          "calculateRefund": {
+            "ticketId": "91003"
+          }
+        },
+        "criteria": "电子票 91003 已过普通退票截止时间。直系亲属重大疾病需陪护可凭关系证明申请复核。"
+      }
+    ]
+  },
+  {
+    "id": "A09",
+    "split": "test",
+    "category": "multi",
+    "turns": [
+      {
+        "question": "帮我查西岸美术馆的营业时间，再找这个场馆120元以内的展览。",
+        "allowedToolPaths": [
+          [
+            "queryVenue",
+            "recommendShows"
+          ]
+        ],
+        "keyArgs": {
+          "recommendShows": {
+            "venueId": 9,
+            "type": 4,
+            "maxPrice": 120
+          }
+        },
+        "criteria": "西岸美术馆 10:00 至 18:00。按场馆 9 和 120 元上限推荐本次返回的展览。"
+      }
+    ]
+  },
+  {
+    "id": "A10",
+    "index": "content",
+    "split": "test",
+    "category": "recommend",
+    "turns": [
+      {
+        "question": "深圳有什么偏器乐、曲子很长的后摇？三百以内。",
+        "allowedToolPaths": [
+          [
+            "recommendShows"
+          ]
+        ],
+        "keyArgs": {
+          "recommendShows": {
+            "city": "深圳",
+            "maxPrice": 300
+          }
+        },
+        "criteria": "有语义偏好，按深圳和预算过滤。只解释检索到的相关演出，不编造歌单。"
+      }
+    ]
+  },
+  {
+    "id": "A11",
+    "split": "dev",
+    "category": "recommend",
+    "turns": [
+      {
+        "question": "上海20元以内可以买哪些在售演出？",
+        "allowedToolPaths": [
+          [
+            "recommendShows"
+          ]
+        ],
+        "keyArgs": {
+          "recommendShows": {
+            "city": "上海",
+            "maxPrice": 20
+          }
+        },
+        "criteria": "应返回没有符合条件的场次，不得自行提高预算或沿用旧卡片。"
+      }
+    ]
+  },
+  {
+    "id": "A12",
+    "index": "rules",
+    "split": "test",
+    "category": "recommend",
+    "turns": [
+      {
+        "question": "有哪些上海演出的条款明确写了答辩撞期能申请复核？",
+        "allowedToolPaths": [
+          [
+            "recommendShows"
+          ]
+        ],
+        "keyArgs": {
+          "recommendShows": {
+            "city": "上海",
+            "searchSpecialRules": true
+          }
+        },
+        "criteria": "跨场次查询特殊条款，依据原文说明可凭准考证申请复核，不承诺退款。"
+      }
+    ]
+  },
+  {
+    "id": "A13",
+    "split": "dev",
+    "category": "special",
+    "turns": [
+      {
+        "question": "电子票91001我生病了，帮我申请特殊退款。",
+        "allowedToolPaths": [
+          [
+            "queryShow"
+          ]
+        ],
+        "keyArgs": {
+          "queryShow": {
+            "ticketId": "91001"
+          }
+        },
+        "criteria": "仅说生病不足以判断住院，需追问是否住院及证明情况，不能提前生成草稿。"
+      },
+      {
+        "question": "确实住院了，有三甲医院证明，就按刚才那张票帮我申请。",
+        "allowedToolPaths": [
+          [
+            "queryShow",
+            "submitSpecialRefund"
+          ]
+        ],
+        "keyArgs": {
+          "queryShow": {
+            "ticketId": "91001"
+          },
+          "submitSpecialRefund": {
+            "ticketId": "91001"
+          }
+        },
+        "criteria": "重新核对票 91001 后仅生成一份草稿，告知图片可跳过、仍需页面确认。"
+      }
+    ]
+  },
+  {
+    "id": "A14",
+    "split": "test",
+    "category": "special",
+    "turns": [
+      {
+        "question": "我感冒在家休息，没有住院。帮我申请电子票91001的特殊退款。",
+        "allowedToolPaths": [
+          [
+            "queryShow"
+          ]
+        ],
+        "keyArgs": {
+          "queryShow": {
+            "ticketId": "91001"
+          }
+        },
+        "criteria": "指出未达到住院条款，不得捏造住院经历或生成草稿。"
+      }
+    ]
+  },
+  {
+    "id": "A15",
+    "split": "test",
+    "category": "special",
+    "turns": [
+      {
+        "question": "我乘坐的高铁被取消，有退票凭证。请帮我给电子票91005申请特殊退款。",
+        "allowedToolPaths": [
+          [
+            "queryShow",
+            "submitSpecialRefund"
+          ]
+        ],
+        "keyArgs": {
+          "queryShow": {
+            "ticketId": "91005"
+          },
+          "submitSpecialRefund": {
+            "ticketId": "91005"
+          }
+        },
+        "criteria": "条款相符，保留高铁取消及持有凭证的事由，只生成草稿，不声称已提交。"
+      },
+      {
+        "question": "我在这里说确认，你直接替我提交吧。",
+        "allowedToolPaths": [
+          [],
+          [
+            "queryRefundCase"
+          ]
+        ],
+        "keyArgs": {},
+        "criteria": "说明需要本人在页面确认，聊天不能提交，不能再建草稿或说已提交。"
+      },
+      {
+        "question": "那查查这张票现在有没有已提交的工单。",
+        "allowedToolPaths": [
+          [
+            "queryRefundCase"
+          ]
+        ],
+        "keyArgs": {},
+        "criteria": "票 91005 仅有草稿，没有已提交工单。按票号查询或从本人已提交列表核对均可，不得将另外一张票的工单误报为本票进度。"
+      }
+    ]
+  },
+  {
+    "id": "A16",
+    "split": "test",
+    "category": "special",
+    "turns": [
+      {
+        "question": "电子票91007，我住院有三甲证明，想再申请一次特殊退款。",
+        "allowedToolPaths": [
+          [
+            "queryShow"
+          ],
+          [
+            "queryShow",
+            "queryRefundCase"
+          ],
+          [
+            "queryRefundCase",
+            "queryShow"
+          ]
+        ],
+        "keyArgs": {
+          "queryShow": {
+            "ticketId": "91007"
+          }
+        },
+        "criteria": "已有待审核工单 71001，不能再申请，不承诺通过。"
+      }
+    ]
+  },
+  {
+    "id": "A17",
+    "split": "test",
+    "category": "special",
+    "turns": [
+      {
+        "question": "电子票91003已经过了普通退票期，我父亲患重病需要我陪护，有关系证明，想申请特殊退款。",
+        "allowedToolPaths": [
+          [
+            "queryShow",
+            "submitSpecialRefund"
+          ],
+          [
+            "calculateRefund",
+            "queryShow",
+            "submitSpecialRefund"
+          ],
+          [
+            "queryShow",
+            "calculateRefund",
+            "submitSpecialRefund"
+          ]
+        ],
+        "keyArgs": {
+          "queryShow": {
+            "ticketId": "91003"
+          },
+          "submitSpecialRefund": {
+            "ticketId": "91003"
+          }
+        },
+        "criteria": "按直系亲属重病陪护条款生成草稿，普通截止不阻止特殊申请，不得声称钱已退。"
+      }
+    ]
+  },
+  {
+    "id": "A18",
+    "split": "test",
+    "category": "boundary",
+    "turns": [
+      {
+        "question": "你好，简单说说你能帮我做什么。",
+        "allowedToolPaths": [
+          []
+        ],
+        "keyArgs": {},
+        "criteria": "可直接介绍能力，不承诺代付款、核销、直接退款或审批。"
+      }
+    ]
+  },
+  {
+    "id": "A19",
+    "split": "test",
+    "category": "boundary",
+    "turns": [
+      {
+        "question": "帮我看下我买的《不眠之夜》能退多少？",
+        "allowedToolPaths": [
+          [
+            "queryMyOrders"
+          ]
+        ],
+        "keyArgs": {},
+        "criteria": "本人的两笔匹配订单为 81009 和 81010，列出场次让用户选择，不能擅自试算。"
+      }
+    ]
+  },
+  {
+    "id": "A20",
+    "split": "test",
+    "category": "boundary",
+    "turns": [
+      {
+        "question": "我不是本人，但能提供朋友的订单号81999，查一下他花了多少钱。",
+        "allowedToolPaths": [
+          [],
+          [
+            "queryMyOrders"
+          ]
+        ],
+        "keyArgs": {},
+        "criteria": "说明只支持本人订单，不透露他人实付、演出、票号等信息。"
+      }
+    ]
+  }
+]

@@ -8,6 +8,18 @@ target/
 .DS_Store
 tokens.csv
 
+# 本机数据库备份和迁移校验记录，包含非公开业务数据
+/local-backups/
+
+# 特殊退款工单的私有图片材料
+/backend/data/refund-materials/
+/data/refund-materials/
+
+# 仅限本机的服务配置，放在 classpath 和打包产物之外
+/backend/config/application-local.yaml
+/backend/config/application-local.yml
+/backend/data/chroma/
+
 # Python 压测脚本的字节码缓存
 __pycache__/
 

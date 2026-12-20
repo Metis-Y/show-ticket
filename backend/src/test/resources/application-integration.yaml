@@ -1,3 +1,8 @@
+# 隔离库里的测试数据不能同步到开发机的 Chroma。
+showticket:
+  rag:
+    auto-sync: false
+
 spring:
   data:
     redis:

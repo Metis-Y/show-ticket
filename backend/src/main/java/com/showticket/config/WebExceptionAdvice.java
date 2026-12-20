@@ -16,6 +16,12 @@ public class WebExceptionAdvice {
         return ResponseEntity.status(403).body(Result.fail("没有访问权限"));
     }
 
+    @ExceptionHandler({org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class,
+            org.springframework.web.bind.MissingServletRequestParameterException.class})
+    public Result invalidParameter() {
+        return Result.fail("请求参数缺失或格式错误");
+    }
+
     @ExceptionHandler(RuntimeException.class)
     public Result handleRuntimeException(RuntimeException e) {
         log.error(e.toString(), e);

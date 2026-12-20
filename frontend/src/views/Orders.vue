@@ -1,7 +1,7 @@
 <template>
   <div class="page-inner">
     <h1 class="page-title">我的订单</h1>
-    <p class="note">未支付订单 5 分钟后由 RabbitMQ 延迟消息自动关单并回补库存。本页每 5 秒刷新，停在这里就能看到状态变化。</p>
+    <p class="note">未支付订单 5 分钟后自动取消并释放库存，刷新页面可查看最新状态。</p>
 
     <div v-if="orders.length === 0" class="empty">还没有订单，去场馆页抢一张</div>
     <article v-for="o in orders" :key="o.id" class="ticket">
@@ -12,7 +12,7 @@
       <div class="tear"></div>
       <div class="ticket-main">
         <div class="ticket-head">
-          <h2 class="item-title">演出 #{{ o.showId }}</h2>
+          <h2 class="item-title">{{ o.showTitle || ('演出 #' + o.showId) }}</h2>
           <span class="seal" :class="sealClass(o.status)">{{ statusText(o.status) }}</span>
         </div>
         <p class="addr">订单 <span class="serial">{{ o.id }}</span></p>
@@ -43,13 +43,12 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted } from 'vue'
 import request from '../api'
 import { hasPermission } from '../auth'
 import { toast } from '../toast'
 
 const orders = ref([])
-let timer = null
 
 async function load() {
   orders.value = await request.get('/ticket-order/of/me') || []
@@ -81,10 +80,5 @@ function hhmm(t) {
   return String(t || '').replace('T', ' ').slice(11, 16)
 }
 
-onMounted(() => {
-  load()
-  timer = setInterval(load, 5000)
-})
-
-onUnmounted(() => clearInterval(timer))
+onMounted(load)
 </script>

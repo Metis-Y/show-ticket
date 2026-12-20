@@ -34,7 +34,8 @@ public class SecurityConfig {
             PATH.matcher(HttpMethod.GET, "/ws"));
     private static final RequestMatcher PUBLIC = new OrRequestMatcher(NO_ACCESS_TOKEN,
             reads("/venue/{id}", "/venue/of/type", "/venue/of/name", "/venue/uv/{id}",
-                    "/show/list/{venueId}", "/show-type/list", "/review/hot", "/favicon.ico"));
+                    "/show/list/{venueId}", "/show/search", "/show/{id}/refund-policy",
+                    "/show/{id}/refund-estimate", "/show-type/list", "/review/hot", "/favicon.ico"));
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtUtil jwt, PermissionService permissions,
@@ -58,19 +59,26 @@ public class SecurityConfig {
                         .requestMatchers(
                                 reads("/user/me", "/user/permissions", "/user/info/{id}", "/user/{id}",
                                         "/user/sign/count", "/ticket-order/{id}", "/ticket-order/of/me",
-                                        "/show-collect/mine",
+                                        "/show-collect/mine", "/agent/history",
                                         "/follow/or/not/{id}", "/follow/common/{id}",
                                         "/review/of/me", "/review/{id}", "/review/likes/{id}",
                                         "/review/of/user", "/review/of/follow",
-                                        "/tickets", "/tickets/{id}", "/staff/shows",
+                                        "/tickets", "/tickets/{id}", "/tickets/{id}/refund-preview",
+                                        "/tickets/{id}/special-refund-eligibility", "/staff/shows",
                                         "/staff/shows/{id}/admission", "/staff/shows/{id}/verifications",
                                         "/admin/operation-logs", "/admin/operation-logs/{id}"),
-                                routes(HttpMethod.POST, "/user/sign", "/ticket-order/grab/{id}",
+                                routes(HttpMethod.POST, "/user/sign", "/agent/chat", "/ticket-order/grab/{id}",
                                         "/ticket-order/pay/{id}", "/show-collect/{showId}",
                                         "/review", "/upload/review",
                                         "/tickets/{id}/refund", "/staff/ticket-verifications"),
                                 routes(HttpMethod.PUT, "/follow/{id}/{isFollow}", "/review/like/{id}"),
-                                routes(HttpMethod.DELETE, "/show-collect/{showId}")
+                                routes(HttpMethod.DELETE, "/show-collect/{showId}", "/agent/history")
+                        ).authenticated()
+                        .requestMatchers(
+                                reads("/support/drafts/{id}/result"),
+                                routes(HttpMethod.POST, "/support/drafts/{id}/materials",
+                                        "/support/drafts/{id}/preview", "/support/drafts/{id}/confirm",
+                                        "/support/drafts/{id}/cancel")
                         ).authenticated()
                         .anyRequest().denyAll())
                 .addFilterBefore(new JwtAuthenticationFilter(jwt, permissions, json, NO_ACCESS_TOKEN, PUBLIC),

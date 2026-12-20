@@ -31,6 +31,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+
+import static com.showticket.config.BusinessTime.BEIJING;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -121,7 +123,7 @@ class TicketIntegrationTests extends ContainerIntegrationSupport {
         assertThrows(DuplicateKeyException.class, () -> jdbc.update("""
                 INSERT INTO tb_ticket_order (id, user_id, show_id, status, create_time)
                 VALUES (?, ?, ?, 1, ?)
-                """, duplicateId, buyer.id(), showId, LocalDateTime.now()));
+                """, duplicateId, buyer.id(), showId, LocalDateTime.now(BEIJING)));
         assertEquals(1, orderCount());
     }
 
@@ -184,6 +186,25 @@ class TicketIntegrationTests extends ContainerIntegrationSupport {
     }
 
     @Test
+    void freeTicketNeedsOwnerPreviewAndReleasesOnlyOnce() throws Exception {
+        show(2, false);
+        Actor buyer = user();
+        var ticket = paidTicket(buyer);
+        var preview = send(get("/tickets/{id}/refund-preview", ticket.id()), buyer);
+        assertTrue(preview.at("/data/allowed").asBoolean());
+        assertEquals(0, preview.at("/data/refundFen").asLong(-1));
+        assertFalse(successful(send(get("/tickets/{id}/refund-preview", ticket.id()), user())));
+        assertFalse(successful(send(post("/tickets/{id}/refund", ticket.id()), buyer)));
+        assertEquals(2, orderStatus(ticket));
+        var payload = json.writeValueAsBytes(Map.of("confirmationToken", preview.at("/data/confirmationToken").asText()));
+        var outcomes = race(2, i -> () -> send(post("/tickets/{id}/refund", ticket.id())
+                .contentType(MediaType.APPLICATION_JSON).content(payload), buyer));
+        assertEquals(1, outcomes.stream().filter(this::successful).count());
+        assertEquals(0L, jdbc.queryForObject("SELECT refund_amount FROM tb_ticket_order WHERE id=?", Long.class, ticket.orderId()));
+        assertRefunded(buyer, ticket);
+    }
+
+    @Test
     void refundCancelsTicketAndRestoresStock() throws Exception {
         show(2, false);
         Actor buyer = user();
@@ -203,11 +224,11 @@ class TicketIntegrationTests extends ContainerIntegrationSupport {
     }
 
     @Test
-    void refundIsRejectedAfterVerificationOpens() throws Exception {
+    void refundIsRejectedAfterShowDeadline() throws Exception {
         show(2, true);
         Actor buyer = user();
         var ticket = paidTicket(buyer);
-        assertEquals("退票时间已截止", error(refund(buyer, ticket)));
+        assertEquals("已超过退票截止时间", error(refund(buyer, ticket)));
         assertEquals(2, orderStatus(ticket));
         assertEquals("UNUSED", ticketStatus(ticket));
         assertStock(1);
@@ -264,7 +285,7 @@ class TicketIntegrationTests extends ContainerIntegrationSupport {
         var ticket = paidTicket(buyer);
         assertTrue(successful(refund(buyer, ticket)));
         // 退票后切换到开放时段，确保拒绝原因是票已作废。
-        jdbc.update("UPDATE tb_show SET start_time = ? WHERE id = ?", LocalDateTime.now().plusHours(1), showId);
+        jdbc.update("UPDATE tb_show SET start_time = ? WHERE id = ?", LocalDateTime.now(BEIJING).plusHours(1), showId);
 
         assertEquals("票券已作废", error(verify(staff, ticket, UUID.randomUUID().toString())));
         assertEquals(0, verificationCount(ticket));
@@ -342,13 +363,15 @@ class TicketIntegrationTests extends ContainerIntegrationSupport {
 
     private void show(int stock, boolean verificationOpen) {
         Long venue = jdbc.queryForObject("SELECT MIN(id) FROM tb_venue", Long.class);
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = LocalDateTime.now(BEIJING);
         Show fixture = new Show().setVenueId(venue).setTitle("抢票集成测试")
                 .setStartTime(now.plusHours(verificationOpen ? 1 : 4)).setFinishTime(now.plusHours(6));
         assertEquals(1, shows.insert(fixture));
         showId = fixture.getId();
         assertTrue(stocks.save(new ShowStock().setShowId(showId).setStock(stock)
                 .setBeginTime(now.minusHours(1)).setEndTime(now.plusHours(1))));
+        jdbc.update("INSERT INTO refund_policy(show_id, refund_enabled, deadline_hours) VALUES (?,1,2)", showId);
+        jdbc.update("INSERT INTO refund_tier(policy_id,before_hours,refund_percent) SELECT id,2,100 FROM refund_policy WHERE show_id=?", showId);
         stocks.warmUp(showId);
     }
 
@@ -404,7 +427,10 @@ class TicketIntegrationTests extends ContainerIntegrationSupport {
     }
 
     private JsonNode refund(Actor buyer, TicketRef ticket) throws Exception {
-        return send(post("/tickets/{id}/refund", ticket.id()), buyer);
+        JsonNode preview = send(get("/tickets/{id}/refund-preview", ticket.id()), buyer);
+        return send(post("/tickets/{id}/refund", ticket.id()).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsBytes(Map.of("confirmationToken",
+                        preview.at("/data/confirmationToken").asText("")))), buyer);
     }
 
     private JsonNode send(MockHttpServletRequestBuilder request, Actor user) throws Exception {

@@ -17,6 +17,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -26,6 +27,7 @@ import java.util.Set;
 @Slf4j
 @RequiredArgsConstructor
 class JwtAuthenticationFilter extends OncePerRequestFilter {
+    private final RequestAttributeSecurityContextRepository requestContexts = new RequestAttributeSecurityContextRepository();
     private final JwtUtil jwt;
     private final PermissionService permissions;
     private final ObjectMapper json;
@@ -63,6 +65,8 @@ class JwtAuthenticationFilter extends OncePerRequestFilter {
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(user, null, authorities));
         SecurityContextHolder.setContext(context);
+        // SSE 结束时容器会对同一请求做 ASYNC 派发。沿用本次验签结果，不创建登录会话。
+        requestContexts.saveContext(context, request, response);
         chain.doFilter(request, response);
     }
 

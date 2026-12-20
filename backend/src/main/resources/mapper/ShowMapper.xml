@@ -1,13 +1,84 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.showticket.mapper.ShowMapper">
+    <!-- 每场一行。先过滤再分页，场馆列表也走同一条查询。 -->
+    <sql id="showRows">
+        (
+            SELECT s.id, s.title, s.sub_title, s.description, s.tags, s.rules, s.type, s.venue_id,
+                   v.name AS venue_name, v.city, v.area, v.address,
+                   s.start_time, s.finish_time, s.pay_value, s.actual_value,
+                   st.stock, st.begin_time, st.end_time, p.special_rules,
+                   CASE
+                       WHEN s.start_time IS NULL OR s.finish_time IS NULL OR s.finish_time &lt;= s.start_time
+                           THEN 'INCOMPLETE'
+                       WHEN #{now} >= s.finish_time THEN 'ENDED'
+                       WHEN st.stock IS NULL OR st.stock &lt; 0 OR st.begin_time IS NULL OR st.end_time IS NULL
+                           OR st.begin_time >= st.end_time OR st.begin_time >= s.start_time OR s.pay_value IS NULL
+                           THEN 'INCOMPLETE'
+                       WHEN #{now} >= s.start_time OR #{now} > st.end_time THEN 'STOPPED'
+                       WHEN #{now} &lt; st.begin_time THEN 'UPCOMING'
+                       WHEN st.stock = 0 THEN 'SOLD_OUT'
+                       ELSE 'ON_SALE'
+                   END AS sale_state,
+                   IF(p.refund_enabled = 1 AND EXISTS (
+                       SELECT 1 FROM refund_tier r WHERE r.policy_id = p.id AND r.before_hours = p.deadline_hours
+                   ), 1, 0) AS refund_enabled,
+                   DATE_SUB(s.start_time, INTERVAL p.deadline_hours HOUR) AS refund_deadline
+            FROM tb_show s
+            JOIN tb_venue v ON v.id = s.venue_id
+            LEFT JOIN tb_show_stock st ON s.id = st.show_id
+            LEFT JOIN refund_policy p ON p.show_id = s.id
+            WHERE s.status = 1
+            <if test="q.showId != null">AND s.id = #{q.showId}</if>
+            <if test="q.keyword != null and q.keyword != ''">
+                AND (LOCATE(#{q.keyword}, s.title) > 0 OR LOCATE(#{q.keyword}, s.sub_title) > 0
+                     OR LOCATE(#{q.keyword}, v.name) > 0)
+            </if>
+            <if test="q.city != null and q.city != ''">AND v.city = #{q.city}</if>
+            <if test="q.area != null and q.area != ''">AND v.area = #{q.area}</if>
+            <if test="q.venueId != null">AND s.venue_id = #{q.venueId}</if>
+            <if test="q.type != null">AND s.type = #{q.type}</if>
+            <if test="q.minPriceFen != null">AND s.pay_value >= #{q.minPriceFen}</if>
+            <if test="q.maxPriceFen != null">AND s.pay_value &lt;= #{q.maxPriceFen}</if>
+            <if test="q.start != null">AND s.start_time >= #{q.start}</if>
+            <if test="q.end != null">AND s.start_time &lt; #{q.end}</if>
+            <if test="q.showId == null and q.start == null and q.end == null and q.saleState == null">
+                AND s.start_time > #{now}
+            </if>
+        ) x
+    </sql>
 
-    <select id="queryShowOfVenue" resultType="com.showticket.entity.Show" parameterType="java.lang.Long">
-        SELECT
-            v.`id`, v.`venue_id`, v.`title`, v.`sub_title`, v.`rules`, v.`pay_value`,
-            v.`actual_value`, v.`type`, sv.`stock` , sv.begin_time , sv.end_time
-        FROM tb_show v
-        LEFT JOIN  tb_show_stock sv ON v.id = sv.show_id
-        WHERE v.venue_id = #{venueId} AND v.status = 1
+    <select id="findCandidateIds" resultType="long">
+        SELECT id FROM <include refid="showRows"/>
+        WHERE sale_state = 'ON_SALE'
+        <if test="special">
+            AND special_rules IS NOT NULL AND TRIM(special_rules) != ''
+        </if>
+        ORDER BY start_time, id
+    </select>
+
+    <select id="recheckCandidates" resultType="com.showticket.dto.ShowSummary">
+        SELECT * FROM <include refid="showRows"/>
+        WHERE sale_state = 'ON_SALE' AND id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+
+    <select id="findShows" resultType="com.showticket.dto.ShowSummary">
+        SELECT * FROM <include refid="showRows"/>
+        <where>
+            <if test="q.saleState != null">AND sale_state = #{q.saleState}</if>
+            <if test="q.refundEnabled != null">AND refund_enabled = #{q.refundEnabled}</if>
+            <if test="q.withinRefundWindow != null">
+                AND IF(refund_enabled = 1 AND finish_time > start_time AND #{now} &lt; refund_deadline, 1, 0)
+                    = #{q.withinRefundWindow}
+            </if>
+        </where>
+        ORDER BY
+        <choose>
+            <when test="q.sort != null and q.sort.name() == 'PRICE_ASC'">pay_value ASC</when>
+            <when test="q.sort != null and q.sort.name() == 'PRICE_DESC'">pay_value DESC</when>
+            <when test="q.sort != null and q.sort.name() == 'START_DESC'">start_time DESC</when>
+            <otherwise>start_time ASC</otherwise>
+        </choose>, id ASC
     </select>
 </mapper>

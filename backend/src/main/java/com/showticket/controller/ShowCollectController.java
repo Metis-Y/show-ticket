@@ -10,16 +10,9 @@ import jakarta.annotation.Resource;
 import java.util.List;
 import java.util.Set;
 
-import static com.showticket.utils.RedisConstants.SHOW_COLLECT_KEY;
 import static com.showticket.utils.RedisConstants.USER_COLLECT_KEY;
 
-/**
- * 演出收藏。
- *
- * <p>收藏关系双向存 Redis：{@code show:collect:{showId}} 存收藏者（开售提醒按场取人），
- * {@code user:collect:{userId}} 存我收藏的场次（列表展示）。路径不在 {@code /show/**}
- * 白名单内，未登录会被 LoginInterceptor 拦下。</p>
- */
+/** 用 Redis Set 保存每个用户收藏的演出 ID。 */
 @RestController
 @PreAuthorize("hasAuthority('social:use')")
 @RequestMapping("/show-collect")
@@ -32,7 +25,6 @@ public class ShowCollectController {
     @PostMapping("/{showId}")
     public Result collect(@PathVariable("showId") Long showId) {
         Long userId = UserHolder.getUser().getId();
-        stringRedisTemplate.opsForSet().add(SHOW_COLLECT_KEY + showId, userId.toString());
         stringRedisTemplate.opsForSet().add(USER_COLLECT_KEY + userId, showId.toString());
         return Result.ok();
     }
@@ -41,7 +33,6 @@ public class ShowCollectController {
     @DeleteMapping("/{showId}")
     public Result cancel(@PathVariable("showId") Long showId) {
         Long userId = UserHolder.getUser().getId();
-        stringRedisTemplate.opsForSet().remove(SHOW_COLLECT_KEY + showId, userId.toString());
         stringRedisTemplate.opsForSet().remove(USER_COLLECT_KEY + userId, showId.toString());
         return Result.ok();
     }

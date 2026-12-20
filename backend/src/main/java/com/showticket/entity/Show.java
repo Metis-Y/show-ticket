@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.showticket.dto.RefundRules;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.experimental.Accessors;
@@ -47,9 +48,11 @@ public class Show implements Serializable {
      * 副标题
      */
     private String subTitle;
+    private String description;
+    private String tags;
 
     /**
-     * 使用规则
+     * 购票和入场须知
      */
     private String rules;
 
@@ -59,7 +62,7 @@ public class Show implements Serializable {
     private Long payValue;
 
     /**
-     * 抵扣金额
+     * 原价
      */
     private Long actualValue;
 
@@ -69,7 +72,7 @@ public class Show implements Serializable {
     private Integer type;
 
     /**
-     * 演出类型
+     * 上架状态
      */
     private Integer status;
     private LocalDateTime startTime;
@@ -79,6 +82,9 @@ public class Show implements Serializable {
      */
     @TableField(exist = false)
     private Integer stock;
+
+    @TableField(exist = false)
+    private RefundRules refundPolicy;
 
     /**
      * 生效时间

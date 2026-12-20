@@ -20,8 +20,10 @@ public interface TicketOrderMapper extends BaseMapper<TicketOrder> {
     int markUsed(@Param("id") Long id, @Param("time") LocalDateTime time);
 
     @Update("""
-            UPDATE tb_ticket_order SET status = 6, refund_time = #{time}, update_time = #{time}
+            UPDATE tb_ticket_order SET status = 6, refund_time = #{time}, refund_amount = #{refundFen},
+                update_time = #{time}
             WHERE id = #{id} AND user_id = #{userId} AND status = 2
             """)
-    int markRefunded(@Param("id") Long id, @Param("userId") Long userId, @Param("time") LocalDateTime time);
+    int markRefunded(@Param("id") Long id, @Param("userId") Long userId, @Param("time") LocalDateTime time,
+                     @Param("refundFen") Long refundFen);
 }

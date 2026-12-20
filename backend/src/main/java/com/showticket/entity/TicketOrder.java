@@ -1,6 +1,7 @@
 package com.showticket.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
@@ -50,9 +51,18 @@ public class TicketOrder implements Serializable {
     private Long showId;
 
     /**
+     * 演出标题（非持久化，订单列表展示用）
+     */
+    @TableField(exist = false)
+    private String showTitle;
+
+    /**
      * 支付方式 1：余额支付；2：支付宝；3：微信
      */
     private Integer payType;
+
+    private Long payAmount;
+    private Long refundAmount;
 
     /**
      * 订单状态，1：未支付；2：已支付；3：已核销；4：已取消；5：退款中；6：已退款

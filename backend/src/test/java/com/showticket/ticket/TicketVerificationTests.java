@@ -17,6 +17,8 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.LocalDateTime;
 
+import static com.showticket.config.BusinessTime.BEIJING;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -39,7 +41,7 @@ class TicketVerificationTests {
     void setUp() {
         when(manager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
         when(tickets.lockByCode(CODE)).thenReturn(ticket);
-        when(shows.selectById(9L)).thenReturn(show(LocalDateTime.now().plusHours(1), LocalDateTime.now().plusHours(3)));
+        when(shows.selectById(9L)).thenReturn(show(LocalDateTime.now(BEIJING).plusHours(1), LocalDateTime.now(BEIJING).plusHours(3)));
         when(tickets.transition(3L, 9L, Ticket.Status.USED)).thenReturn(1);
         when(verifies.insert(any(TicketVerify.class))).thenReturn(1);
         when(orders.markUsed(eq(4L), any())).thenReturn(1);
@@ -60,9 +62,9 @@ class TicketVerificationTests {
     void checksShowTimeAndTicketStatusBeforeWriting() {
         assertEquals("票券不存在", service.verify(9L, 12L, "bad code", REQUEST).getErrorMsg());
         assertEquals("演出场次不匹配", service.verify(8L, 12L, CODE, REQUEST).getErrorMsg());
-        when(shows.selectById(9L)).thenReturn(show(LocalDateTime.now().plusHours(3), LocalDateTime.now().plusHours(4)));
+        when(shows.selectById(9L)).thenReturn(show(LocalDateTime.now(BEIJING).plusHours(3), LocalDateTime.now(BEIJING).plusHours(4)));
         assertEquals("尚未开放核销", runVerification().getErrorMsg());
-        when(shows.selectById(9L)).thenReturn(show(LocalDateTime.now().minusHours(3), LocalDateTime.now().minusHours(1)));
+        when(shows.selectById(9L)).thenReturn(show(LocalDateTime.now(BEIJING).minusHours(3), LocalDateTime.now(BEIJING).minusHours(1)));
         assertEquals("核销已截止", runVerification().getErrorMsg());
         ticket.setStatus(Ticket.Status.CANCELLED);
         assertEquals("票券已作废", runVerification().getErrorMsg());
@@ -125,7 +127,7 @@ class TicketVerificationTests {
     }
 
     private TicketVerifyMapper.Replay replay(String code) {
-        return new TicketVerifyMapper.Replay(3L, 9L, 12L, code, LocalDateTime.now());
+        return new TicketVerifyMapper.Replay(3L, 9L, 12L, code, LocalDateTime.now(BEIJING));
     }
 
     private Show show(LocalDateTime start, LocalDateTime finish) {

@@ -8,6 +8,7 @@
 | --- | --- |
 | `benchmark.jmx` | 参数化 JMX：`-Jthreads` 线程数、`-Jloops` 每线程循环、`-Jramp` 启动秒数、`-Jshow` 演出 ID |
 | `prepare_tokens.py` | 用与后端相同的 HS256 密钥签发 N 个 access token，写入 `tokens.csv`（不入库） |
+| `seed_show_9100.sql` | 只在独立压测库创建 9100 场次、库存和退票规则，不覆盖已有场次 |
 | `reset_round.py` | 轮间复位：清票/核销/订单、重置 DB 与 Redis 库存、清一人一票占位；`--purge-mq` 顺带清四个队列并等待在途消息排空 |
 | `peak_run.py` | 编排权限预热、梯度轮、落库等待与 DB/Redis 快照，汇总写 `results/summary.json` |
 | `grab.jmx` / `grab-1000.jmx` | 早期 GUI 直跑版（500 / 1000 两档），保留作对照 |
@@ -15,8 +16,8 @@
 
 ## 前置条件
 
-1. 后端已启动（8081），MySQL / Redis / RabbitMQ 可用；
-2. 压测专用场次 `show_id=9100` 在 `tb_show`、`tb_show_stock` 中存在；
+1. 使用独立压测库、Redis 和 RabbitMQ vhost。先核对后端和脚本的连接配置，避免重置演示数据或清空其他环境的消息。
+2. 普通初始化脚本不再创建 9100。选中已初始化且含 1 号场馆的压测库，首次运行 [seed_show_9100.sql](seed_show_9100.sql) 创建场次，再启动后端（8081）预热库存和时间窗口。复用压测库时先确认场次尚在售，轮间复位不会延长售票期。
 3. 用户 200001–201500 存在于 `tb_user` 且绑定 USER 角色；
 4. `prepare_tokens.py` 里的 `SECRET` 与后端 `jwt.secret`（环境变量 `SHOW_TICKET_JWT_SECRET`）完全一致；
 5. JMeter 5.6 可用，千级线程需要把堆调到 3g。

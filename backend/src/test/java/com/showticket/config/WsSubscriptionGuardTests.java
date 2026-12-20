@@ -43,7 +43,9 @@ class WsSubscriptionGuardTests {
 
     @Test
     void rejectsSubscriptionAfterTokenExpiry() {
-        var headers = frame(StompCommand.SUBSCRIBE, "/user/queue/show-remind", 7L);
+        when(permissions.findCodes(7L)).thenReturn(Set.of("ticket:read"));
+        var headers = frame(StompCommand.SUBSCRIBE, "/user/queue/ticket-status", 7L);
+        headers.setUser(() -> "7");
         headers.setSessionAttributes(Map.of(WsHandshakeInterceptor.USER_ID, 7L,
                 WsHandshakeInterceptor.EXPIRATION, Instant.now().minusSeconds(1)));
         assertThrows(AccessDeniedException.class, () -> guard.preSend(message(headers), null));

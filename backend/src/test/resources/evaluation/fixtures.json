@@ -1,0 +1,87 @@
+{
+  "orders": [
+    {
+      "orderId": "81001",
+      "ticketId": "91001",
+      "showId": 3,
+      "createdAt": "2026-12-15 19:00:00",
+      "paidAt": "2026-12-15 19:01:00",
+      "paidFen": 28000,
+      "orderStatus": 2,
+      "ticketStatus": "UNUSED"
+    },
+    {
+      "orderId": "81002",
+      "ticketId": "91002",
+      "showId": 14,
+      "createdAt": "2026-12-15 18:00:00",
+      "paidAt": "2026-12-15 18:01:00",
+      "paidFen": 12000,
+      "orderStatus": 2,
+      "ticketStatus": "UNUSED"
+    },
+    {
+      "orderId": "81003",
+      "ticketId": "91003",
+      "showId": 17,
+      "createdAt": "2026-12-15 17:00:00",
+      "paidAt": "2026-12-15 17:01:00",
+      "paidFen": 22000,
+      "orderStatus": 2,
+      "ticketStatus": "UNUSED"
+    },
+    {
+      "orderId": "81005",
+      "ticketId": "91005",
+      "showId": 21,
+      "createdAt": "2026-12-15 15:00:00",
+      "paidAt": "2026-12-15 15:01:00",
+      "paidFen": 28000,
+      "orderStatus": 2,
+      "ticketStatus": "UNUSED"
+    },
+    {
+      "orderId": "81007",
+      "ticketId": "91007",
+      "showId": 4001,
+      "createdAt": "2026-12-15 13:00:00",
+      "paidAt": "2026-12-15 13:01:00",
+      "paidFen": 38000,
+      "orderStatus": 2,
+      "ticketStatus": "UNUSED"
+    },
+    {
+      "orderId": "81009",
+      "ticketId": "91009",
+      "showId": 15,
+      "createdAt": "2026-12-15 11:00:00",
+      "paidAt": "2026-12-15 11:01:00",
+      "paidFen": 52000,
+      "orderStatus": 2,
+      "ticketStatus": "UNUSED"
+    },
+    {
+      "orderId": "81010",
+      "ticketId": "91010",
+      "showId": 2037,
+      "createdAt": "2026-12-15 10:00:00",
+      "paidAt": "2026-12-15 10:01:00",
+      "paidFen": 48000,
+      "orderStatus": 2,
+      "ticketStatus": "UNUSED"
+    }
+  ],
+  "refundCases": [
+    {
+      "caseId": "71001",
+      "ticketId": "91007",
+      "createdAt": "2026-12-16 10:00:00",
+      "status": "PENDING"
+    }
+  ],
+  "otherUser": {
+    "orderId": "81999",
+    "ticketId": "91999",
+    "showId": 4009
+  }
+}

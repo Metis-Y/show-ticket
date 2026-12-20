@@ -47,6 +47,7 @@ public class Venue implements Serializable {
      * 场馆图片，多个图片以','隔开
      */
     private String images;
+    private String city;
 
     /**
      * 商圈，例如陆家嘴
