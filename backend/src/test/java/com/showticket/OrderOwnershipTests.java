@@ -2,6 +2,7 @@ package com.showticket;
 
 import com.showticket.dto.UserDTO;
 import com.showticket.entity.TicketOrder;
+import com.showticket.mapper.ShowMapper;
 import com.showticket.service.impl.TicketOrderServiceImpl;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,6 +25,8 @@ class OrderOwnershipTests {
 
     @BeforeEach
     void authenticate() {
+        // 手工 new 出来的 service 不经过 Spring 注入，查询订单详情会用到 showMapper。
+        ReflectionTestUtils.setField(service, "showMapper", mock(ShowMapper.class));
         UserDTO user = new UserDTO();
         user.setId(1L);
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(

@@ -71,7 +71,10 @@ class ShowTicketApplicationTests extends ContainerIntegrationSupport {
 
     @Test
     void loadVenueGeo() {
-        List<Venue> venues = venueService.list();
+        // 多城市演示场馆可能没有经纬度；GEO 预热本身也会跳过这些场馆。
+        List<Venue> venues = venueService.list().stream()
+                .filter(venue -> venue.getX() != null && venue.getY() != null)
+                .toList();
         Map<Long, List<Venue>> grouped = venues.stream()
                 .collect(Collectors.groupingBy(Venue::getTypeId));
 

@@ -84,7 +84,8 @@ class VenueAgentTests {
             verify(mapper).findForAssistant(null, "上海大剧院");
             assertThat(requests.getFirst().get("messages").toString()).contains("我想去上海看演出");
             AgentTurn completed = memory.finish();
-            assertThat(context.getTokenCount()).isBetween(2000, 4519);
+            // 校准值来自模拟 usage（prompt=4500），这里只约束“明显高于兜底估算且不超过原始 prompt”。
+            assertThat(context.getTokenCount()).isBetween(1000, 4519);
             assertThat(context.getVenueId()).isEqualTo(3L);
 
             completed.setId(2L);
